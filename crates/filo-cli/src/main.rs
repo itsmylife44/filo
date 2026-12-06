@@ -15,7 +15,7 @@ use filo_core::{
 #[command(
     name = "filo",
     version,
-    about = "Il filo conduttore tra i tuoi agenti AI — local, automatic engineering context"
+    about = "The thread between your AI agents - local, automatic engineering context"
 )]
 struct Cli {
     #[command(subcommand)]

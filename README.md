@@ -1,6 +1,6 @@
 # Filo
 
-> Il filo conduttore tra i tuoi agenti AI.
+> The thread between your AI agents.
 
 Git tracks **what** changed in your code. Filo tracks **why**, **how**, what
 was tried and discarded, and what's left to do — automatically, locally, in
@@ -36,7 +36,7 @@ filo init --goal "ship the billing refactor"
 
 # ...work normally. Every commit is captured automatically via git hooks.
 
-filo note "scartato Redis perché memoria insufficiente" --kind discarded --why "RAM < 512MB"
+filo note "discarded Redis because memory insufficient" --kind discarded --why "RAM < 512MB"
 filo note "use SQLite for the index" --kind decision --why "local-first, zero deps"
 filo note "wire the export into CI" --kind todo
 

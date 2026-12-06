@@ -1,6 +1,6 @@
 [package]
 name = "filo-cli"
-description = "filo — il filo conduttore tra i tuoi agenti AI"
+description = "filo — the thread between your AI agents"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

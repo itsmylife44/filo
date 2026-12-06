@@ -1,6 +1,6 @@
 {"v":1,"id":"d01","ts":"2026-12-01T10:00:00Z","kind":"decision","source":"user","data":{"text":"use SQLite for the vector index","reason":"local-first single file zero runtime deps"}}
 {"v":1,"id":"d02","ts":"2026-12-01T10:01:00Z","kind":"decision","source":"user","data":{"text":"use Postgres for production billing data","reason":"transactions and relational integrity"}}
-{"v":1,"id":"d03","ts":"2026-12-01T10:02:00Z","kind":"discarded","source":"user","data":{"text":"scartato Redis per la cache","reason":"memoria insufficiente sulle macchine target"}}
+{"v":1,"id":"d03","ts":"2026-12-01T10:02:00Z","kind":"discarded","source":"user","data":{"text":"discarded Redis for the cache","reason":"insufficient memory on target machines"}}
 {"v":1,"id":"d04","ts":"2026-12-01T10:03:00Z","kind":"decision","source":"user","data":{"text":"use an in-process LRU cache for hot paths","reason":"no external service, bounded memory"}}
 {"v":1,"id":"d05","ts":"2026-12-01T10:04:00Z","kind":"decision","source":"user","data":{"text":"authenticate agents with local API tokens","reason":"no cloud account, tokens stay on machine"}}
 {"v":1,"id":"d06","ts":"2026-12-01T10:05:00Z","kind":"decision","source":"user","data":{"text":"store sessions as append-only JSONL","reason":"crash-safe, git-diffable, human-readable"}}
