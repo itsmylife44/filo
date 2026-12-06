@@ -17,10 +17,19 @@ semantic search (`filo search`, sqlite-vec), import + agent integrations
 (Claude Code, Codex, Cursor, Aider), recurring-failure detection, team sync
 via git union merge, monorepo scoping, and a local offline UI (`filo ui`).
 
+## Requirements
+
+- **Rust (stable)** and **Git** — for the `filo` binary and the capture hooks.
+- **Node ≥ 18** — only for the optional MCP server (zero npm dependencies).
+- **Ollama** — optional, for neural session summaries; a deterministic
+  mechanical fallback works without it.
+
 ## Quickstart
 
+From a checkout of this repository:
+
 ```sh
-cargo install --path crates/filo-cli   # builds the single `filo` binary
+cargo install --path crates/filo-cli   # builds and installs the single `filo` binary
 
 cd your-repo
 filo init --goal "ship the billing refactor"
