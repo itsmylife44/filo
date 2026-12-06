@@ -16,6 +16,7 @@ it without license friction.
 ├── .gitignore              ignores index/ (rebuildable)
 ├── session/
 │   ├── current.jsonl       active session, append-only JSONL events
+│   ├── commands.spool      transient shell-wrapper buffer (drained into events)
 │   └── archive/            one JSONL per archived session: <UTCstamp>-<commit>.jsonl
 └── decisions/
     ├── decisions.jsonl     long-term decision + discarded events, append-only

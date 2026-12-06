@@ -9,10 +9,10 @@ your repo, portable to any AI agent.
 Switch from Claude Code to Codex to Cursor mid-task without explaining the
 project from zero. No cloud, no account, no telemetry.
 
-**Status: M0 (MVP foundation).** Automatic git capture, explicit decision
-logging, budgeted prompt-ready export, and a base MCP server work today.
-Terminal/test capture, local compaction, and semantic search are next
-(see `docs/roadmap.md`).
+**Status: M0 + M1.** Automatic git capture, terminal capture (bash/zsh/fish/
+PowerShell wrappers + `filo run`), explicit decision logging, budgeted
+prompt-ready export, and a base MCP server work today. Test-runner ingestion,
+local compaction, and semantic search are next (see `docs/roadmap.md`).
 
 ## Quickstart
 
@@ -42,9 +42,34 @@ filo export --budget 2000  # tighter token budget
 | `filo note <text> [--kind note\|decision\|discarded\|todo\|blocker] [--why <reason>]` | Register explicit context |
 | `filo goal <text>` | Set the project goal used in handoffs |
 | `filo status` | Show captured context |
+| `filo run -- <cmd> [args...]` | Run a command, stream output live, capture it (exit code + truncated output) |
 | `filo handoff [--budget N] [--out FILE]` | Prompt-ready markdown package |
 | `filo export --format markdown\|json [--budget N] [--out FILE]` | Same, with JSON for structured import |
-| `filo capture commit` / `capture branch` | Called by git hooks; safe no-op when uninitialized |
+| `filo capture commit` / `branch` / `command` / `drain` | Called by hooks and shell wrappers; safe no-op when uninitialized |
+
+## Terminal capture
+
+Source the wrapper for your shell from its profile (one line, then forget it):
+
+```sh
+# bash / zsh (.bashrc / .zshrc)
+. /path/to/filo/hooks/filo.bash.sh
+# fish (config.fish)
+source /path/to/filo/hooks/filo.fish
+# PowerShell ($PROFILE)
+. /path/to/filo/hooks/filo.ps1
+```
+
+The bash/zsh wrapper appends to a local spool (shell builtin, ~0.5 ms overhead)
+and a rate-limited background flusher materializes events; `filo status`,
+`filo handoff`, and every commit drain the spool first, so nothing is lost.
+PowerShell and fish launch the capture directly in the background.
+
+Noise filter: successful navigation/inspection commands (`ls`, `cd`,
+`git status`, ...) are not recorded; successful build/test commands are;
+failures are recorded with exit code, except transient ones (command-not-found,
+Ctrl-C, syntax errors) which are flagged `noise: true` and kept out of the
+handoff. For output capture, run the command through `filo run -- <cmd>`.
 
 ## MCP server (optional)
 

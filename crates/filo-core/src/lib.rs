@@ -4,6 +4,7 @@ pub mod git;
 pub mod init;
 pub mod schema;
 pub mod store;
+pub mod terminal;
 
 pub use schema::{Event, Manifest, SCHEMA_VERSION};
 pub use store::Store;

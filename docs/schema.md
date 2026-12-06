@@ -38,7 +38,7 @@ Machine-readable contract: `schema/filo.schema.json` (MIT).
 | `discarded`     | `text` (approach), `reason?` (why discarded)                 | user      | M0 ✓   |
 | `todo`          | `text`                                                       | user      | M0 ✓   |
 | `blocker`       | `text`                                                       | user      | M0 ✓   |
-| `command`       | `command`, `exit_code`, `cwd?`, `duration_ms?`, `stdout?`, `stderr?`, `noise?` | terminal | M1 |
+| `command`       | `command`, `exit_code`, `cwd?`, `duration_ms?`, `stdout?`, `stderr?`, `noise?` | terminal | M1 ✓ |
 | `test_result`   | `runner`, `total`, `passed`, `failed`, `skipped?`, `duration_ms?`, `flaky?`, `failures[]?` | tests | M2 |
 | `diagnostic`    | `file`, `severity`, `message`, `line?`, `tool?`              | lsp       | M5     |
 
@@ -47,6 +47,10 @@ Machine-readable contract: `schema/filo.schema.json` (MIT).
 ## Storage rules
 
 - `session/current.jsonl` — active session. **Append-only for agents.**
+- `session/commands.spool` — transient TSV buffer written by shell wrappers
+  (`exit_code \t duration_ms \t command`), drained into events by
+  `filo capture drain` (rate-limited background flush, and before
+  commit/status/export). Not part of the durable record; safe to delete.
 - `session/archive/<UTCstamp>-<shorthash>.jsonl` — one file per commit.
   Immutable once written.
 - `decisions/decisions.jsonl` — every `decision` and `discarded` event,

@@ -130,7 +130,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let bin = fake_bin(dir.path());
         assert!(resolve_filo_binary(Some(bin.to_str().unwrap()), None).is_some());
-        assert!(resolve_filo_binary(Some(&bin.to_str().unwrap().replace("filo", "missing")), None).is_none());
+        assert!(resolve_filo_binary(
+            Some(&bin.to_str().unwrap().replace("filo", "missing")),
+            None
+        )
+        .is_none());
     }
 
     #[test]

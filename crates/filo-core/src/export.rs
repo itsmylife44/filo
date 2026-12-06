@@ -26,6 +26,15 @@ impl Entry {
     }
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct CommandEntry {
+    pub ts: DateTime<Utc>,
+    pub command: String,
+    pub exit_code: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
 #[derive(Debug, Serialize)]
 pub struct Handoff {
     pub schema_version: u32,
@@ -40,6 +49,7 @@ pub struct Handoff {
     pub discarded: Vec<Entry>,
     pub next_actions: Vec<Entry>,
     pub blockers: Vec<Entry>,
+    pub failed_commands: Vec<CommandEntry>,
     pub notes: Vec<Entry>,
 }
 
@@ -86,6 +96,43 @@ pub fn gather(store: &Store) -> Result<Handoff> {
             .collect()
     };
 
+    let mut failed_commands: Vec<CommandEntry> = events
+        .iter()
+        .filter(|e| e.kind == kinds::COMMAND)
+        .filter(|e| e.data.get("noise").and_then(|v| v.as_bool()) != Some(true))
+        .filter(|e| {
+            e.data
+                .get("exit_code")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0)
+                != 0
+        })
+        .map(|e| CommandEntry {
+            ts: e.ts,
+            command: e
+                .data
+                .get("command")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string(),
+            exit_code: e
+                .data
+                .get("exit_code")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0) as i32,
+            detail: e
+                .data
+                .get("stderr")
+                .and_then(|v| v.as_str())
+                .and_then(|s| s.lines().rev().find(|l| !l.trim().is_empty()))
+                .map(|l| l.chars().take(120).collect()),
+        })
+        .collect();
+    failed_commands.reverse();
+    let mut seen_cmd = HashSet::new();
+    failed_commands.retain(|c| seen_cmd.insert(c.command.clone()));
+    failed_commands.truncate(8);
+
     Ok(Handoff {
         schema_version: SCHEMA_VERSION,
         generated_at: Utc::now(),
@@ -99,6 +146,7 @@ pub fn gather(store: &Store) -> Result<Handoff> {
         discarded: collect(kinds::DISCARDED, &ledger, usize::MAX),
         next_actions: dedup(collect(kinds::TODO, &events, usize::MAX)),
         blockers: dedup(collect(kinds::BLOCKER, &events, usize::MAX)),
+        failed_commands,
         notes: collect(kinds::NOTE, &events, 5),
     })
 }
@@ -167,22 +215,47 @@ pub fn render_markdown(h: &Handoff, budget: usize) -> String {
             dropped: 0,
         },
         Section {
-            title: "Decisions",
+            title: "Failed commands",
             priority: 2,
+            min: 1,
+            items: h
+                .failed_commands
+                .iter()
+                .map(|c| match &c.detail {
+                    Some(d) => format!(
+                        "`{}` exit {} — {} ({})",
+                        c.command,
+                        c.exit_code,
+                        d,
+                        c.ts.format("%Y-%m-%d")
+                    ),
+                    None => format!(
+                        "`{}` exit {} ({})",
+                        c.command,
+                        c.exit_code,
+                        c.ts.format("%Y-%m-%d")
+                    ),
+                })
+                .collect(),
+            dropped: 0,
+        },
+        Section {
+            title: "Decisions",
+            priority: 3,
             min: 1,
             items: h.decisions.iter().map(entry_line).collect(),
             dropped: 0,
         },
         Section {
             title: "Discarded approaches",
-            priority: 3,
+            priority: 4,
             min: 1,
             items: h.discarded.iter().map(entry_line).collect(),
             dropped: 0,
         },
         Section {
             title: "Recent commits",
-            priority: 4,
+            priority: 5,
             min: 1,
             items: h
                 .commits
@@ -202,14 +275,14 @@ pub fn render_markdown(h: &Handoff, budget: usize) -> String {
         },
         Section {
             title: "Files touched",
-            priority: 5,
+            priority: 6,
             min: 0,
             items: h.files_touched.iter().map(|p| format!("`{}`", p)).collect(),
             dropped: 0,
         },
         Section {
             title: "Notes",
-            priority: 6,
+            priority: 7,
             min: 0,
             items: h.notes.iter().map(entry_line).collect(),
             dropped: 0,
@@ -321,6 +394,7 @@ mod tests {
             discarded: (0..10).map(entry).collect(),
             next_actions: (0..10).map(entry).collect(),
             blockers: (0..3).map(entry).collect(),
+            failed_commands: vec![],
             notes: (0..5).map(entry).collect(),
         }
     }
@@ -365,5 +439,20 @@ mod tests {
         assert!(!mid.contains("## Notes") || mid.contains("+"));
         assert!(mid.contains("## Goal"));
         assert!(mid.contains("## Decisions"));
+    }
+
+    #[test]
+    fn failed_commands_section_rendered() {
+        let mut h = sample();
+        h.failed_commands = vec![CommandEntry {
+            ts: Utc::now(),
+            command: "cargo test".to_string(),
+            exit_code: 101,
+            detail: Some("test result: FAILED".to_string()),
+        }];
+        let out = render_markdown(&h, 100_000);
+        assert!(out.contains("## Failed commands"));
+        assert!(out.contains("`cargo test` exit 101"));
+        assert!(out.contains("test result: FAILED"));
     }
 }

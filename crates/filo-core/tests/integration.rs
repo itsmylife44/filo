@@ -195,3 +195,79 @@ fn future_schema_events_are_skipped_not_crashed() {
 fn git_hooks_dir(repo: &Path) -> std::path::PathBuf {
     filo_core::git::hooks_dir(repo).unwrap()
 }
+
+#[test]
+fn terminal_capture_filters_noise_and_keeps_failures() {
+    let repo = temp_repo();
+    init::init(repo.path(), None, None).unwrap();
+    let store = Store::at(repo.path());
+    let rec = |command: &str, exit_code: i32, stderr: &str| filo_core::terminal::CommandRecord {
+        command: command.to_string(),
+        exit_code,
+        duration_ms: Some(5),
+        cwd: None,
+        stdout: None,
+        stderr: if stderr.is_empty() {
+            None
+        } else {
+            Some(stderr.to_string())
+        },
+    };
+    assert!(
+        filo_core::terminal::record_command(&store, rec("ls -la", 0, ""))
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        filo_core::terminal::record_command(&store, rec("git status", 0, ""))
+            .unwrap()
+            .is_none()
+    );
+    let ev = filo_core::terminal::record_command(
+        &store,
+        rec("cargo test", 101, "test result: FAILED. 2 failed"),
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(ev.data["exit_code"].as_i64().unwrap(), 101);
+    assert_eq!(ev.data["noise"].as_bool().unwrap(), false);
+    let noise = filo_core::terminal::record_command(&store, rec("cargoo test", 127, ""))
+        .unwrap()
+        .unwrap();
+    assert_eq!(noise.data["noise"].as_bool().unwrap(), true);
+    let events = store.session_events().unwrap();
+    assert_eq!(
+        events.iter().filter(|e| e.kind == kinds::COMMAND).count(),
+        2
+    );
+    let handoff = export::gather(&store).unwrap();
+    assert_eq!(handoff.failed_commands.len(), 1);
+    assert_eq!(handoff.failed_commands[0].exit_code, 101);
+    let md = export::render_markdown(&handoff, 4000);
+    assert!(md.contains("## Failed commands"));
+    assert!(md.contains("cargo test"));
+    assert!(!md.contains("cargoo"));
+}
+
+#[test]
+fn spool_drain_records_failures_and_skips_noise() {
+    let repo = temp_repo();
+    init::init(repo.path(), None, None).unwrap();
+    let store = Store::at(repo.path());
+    let spool = store.filo_dir().join("session").join("commands.spool");
+    fs::write(
+        &spool,
+        "3\t10\tcargo test\n0\t1\tls -la\n127\t1\ttypo-cmd\n",
+    )
+    .unwrap();
+    let n = filo_core::terminal::drain_spool(&store).unwrap();
+    assert_eq!(n, 2);
+    assert!(!spool.exists());
+    let events = store.session_events().unwrap();
+    let commands: Vec<&Event> = events.iter().filter(|e| e.kind == kinds::COMMAND).collect();
+    assert_eq!(commands.len(), 2);
+    assert_eq!(commands[0].data["exit_code"].as_i64().unwrap(), 3);
+    assert_eq!(commands[0].data["noise"].as_bool().unwrap(), false);
+    assert_eq!(commands[1].data["noise"].as_bool().unwrap(), true);
+    assert_eq!(filo_core::terminal::drain_spool(&store).unwrap(), 0);
+}

@@ -7,7 +7,7 @@ use clap::{Parser, Subcommand};
 use serde_json::json;
 
 use filo_core::schema::{kinds, Event};
-use filo_core::{capture, export, init, Store};
+use filo_core::{capture, export, init, terminal, Store};
 
 #[derive(Parser)]
 #[command(
@@ -62,6 +62,11 @@ enum Cmd {
         #[arg(long)]
         out: Option<PathBuf>,
     },
+    /// Run a command, stream its output live, and capture it as context
+    Run {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true, required = true)]
+        argv: Vec<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -72,6 +77,21 @@ enum CaptureCmd {
         new: String,
         flag: String,
     },
+    Command {
+        #[arg(long)]
+        command: String,
+        #[arg(long)]
+        exit_code: i32,
+        #[arg(long)]
+        duration_ms: Option<u64>,
+        #[arg(long)]
+        cwd: Option<String>,
+        #[arg(long)]
+        stdout: Option<String>,
+        #[arg(long)]
+        stderr: Option<String>,
+    },
+    Drain,
 }
 
 fn main() -> ExitCode {
@@ -110,6 +130,7 @@ fn run(cli: Cli) -> Result<()> {
                 }
             }
             println!("filo: every commit is now captured automatically. Try `filo status`.");
+            println!("filo: optional terminal capture: source hooks/filo.bash.sh (bash/zsh), hooks/filo.fish, or hooks/filo.ps1 from your shell profile.");
         }
         Cmd::Capture { what } => {
             let store = match Store::find(&cwd) {
@@ -117,18 +138,41 @@ fn run(cli: Cli) -> Result<()> {
                 Err(_) => return Ok(()),
             };
             let result = match what {
-                CaptureCmd::Commit => capture::commit(&store).map(|ev| {
-                    println!(
-                        "filo: commit captured {}",
-                        ev.data
-                            .get("short_hash")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("?")
-                    );
-                }),
+                CaptureCmd::Commit => {
+                    let _ = terminal::drain_spool(&store);
+                    capture::commit(&store).map(|ev| {
+                        println!(
+                            "filo: commit captured {}",
+                            ev.data
+                                .get("short_hash")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("?")
+                        );
+                    })
+                }
                 CaptureCmd::Branch { prev, new, flag } => {
                     capture::branch(&store, &prev, &new, &flag).map(|_| ())
                 }
+                CaptureCmd::Command {
+                    command,
+                    exit_code,
+                    duration_ms,
+                    cwd,
+                    stdout,
+                    stderr,
+                } => terminal::record_command(
+                    &store,
+                    terminal::CommandRecord {
+                        command,
+                        exit_code,
+                        duration_ms,
+                        cwd,
+                        stdout,
+                        stderr,
+                    },
+                )
+                .map(|_| ()),
+                CaptureCmd::Drain => terminal::drain_spool(&store).map(|_| ()),
             };
             if let Err(e) = result {
                 eprintln!("filo: capture skipped: {e:#}");
@@ -152,6 +196,7 @@ fn run(cli: Cli) -> Result<()> {
         }
         Cmd::Status => {
             let store = Store::find(&cwd)?;
+            let _ = terminal::drain_spool(&store);
             let manifest = store.manifest()?;
             let session = store.session_events()?;
             let decisions = store.decisions()?;
@@ -213,6 +258,11 @@ fn run(cli: Cli) -> Result<()> {
         Cmd::Handoff { budget, out } => {
             emit_handoff(&cwd, "markdown", budget, out)?;
         }
+        Cmd::Run { argv } => {
+            let store = Store::find(&cwd).ok();
+            let code = terminal::run(store.as_ref(), &argv)?;
+            std::process::exit(code);
+        }
     }
     Ok(())
 }
@@ -224,6 +274,7 @@ fn emit_handoff(
     out: Option<PathBuf>,
 ) -> Result<()> {
     let store = Store::find(cwd)?;
+    let _ = terminal::drain_spool(&store);
     let manifest = store.manifest()?;
     let budget = budget.unwrap_or(manifest.export.default_budget_tokens as usize);
     let handoff = export::gather(&store)?;

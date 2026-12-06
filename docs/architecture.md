@@ -28,7 +28,8 @@ filo/
  git commit ──► post-commit hook ──► filo capture commit ─┐
  git checkout ► post-checkout hook ► filo capture branch ─┤
  developer ───► filo note / --kind decision|todo|blocker ─┤
- (M1) shell ──► filo capture command ─────────────────────┤
+ shell wrapper ► commands.spool ► filo capture drain ─────┤
+ filo run ────► command event (live output, truncated) ───┤
  (M2) runner ─► filo capture tests ───────────────────────┤
                                                           ▼
                               .filo/session/current.jsonl  (append-only)

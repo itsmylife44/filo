@@ -19,15 +19,24 @@ MCP stdio server (5 tools), docs.
 - MCP: `initialize` + `tools/list` over stdio returns the 5 tools;
   `tools/call get_session` returns the active session.
 
-## M1 — Terminal capture
+## M1 — Terminal capture ✓ (done 2026-12-06)
 
-Scope: shell wrappers (bash/zsh `preexec`/`precmd`, fish, PowerShell
-PSReadLine), `filo capture command` with exit code + truncated output,
-heuristic noise filter (transient syntax errors vs structural blockers),
-optional Atuin history import.
+Scope: shell wrappers (bash/zsh `preexec`/`precmd` + DEBUG trap, fish
+`fish_preexec`/`fish_postexec`, PowerShell prompt override), `filo capture
+command` with exit code + truncated output, `filo run -- <cmd>` for live
+output capture, heuristic noise filter (transient syntax errors vs structural
+blockers), spool + rate-limited flush + drain-on-read for low overhead.
+Atuin history import: deferred (optional).
 
-**Verify:** a failing command is captured with its exit code; `ls`-class noise
-is filtered; wrapper overhead < 5 ms per command; no output leaves the machine.
+**Verify (executed):**
+- Failing command captured with exit code: `cargo test` exit 101 via bash
+  wrapper → spool → drain → handoff; `filo run -- powershell ... exit 3`
+  captured exit 3 with truncated stderr. ✓
+- `ls`-class noise filtered: `ls -la` / `git status` / `echo` produce no
+  events (integration test + live demo). ✓
+- Overhead < 5 ms per command: bash wrapper 0.49 ms avg (100 iterations,
+  Git-bash/MSYS), PowerShell launch 2.1 ms avg. ✓
+- No output leaves the machine (all paths local). ✓
 
 ## M2 — Test runner ingestion
 
