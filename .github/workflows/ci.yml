@@ -41,8 +41,8 @@ jobs:
           components: llvm-tools-preview
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@cargo-llvm-cov
-      - run: cargo llvm-cov --workspace --locked --lcov --output-path lcov.info
-      - run: cargo llvm-cov report --summary-only
+      - run: cargo llvm-cov --workspace --locked --ignore-filename-regex "main\.rs" --fail-under-lines 80 --lcov --output-path lcov.info
+      - run: cargo llvm-cov report --ignore-filename-regex "main\.rs" --summary-only
       - uses: actions/upload-artifact@v4
         with:
           name: coverage
