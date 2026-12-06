@@ -1,0 +1,81 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result};
+use serde_json::json;
+
+use crate::git;
+use crate::schema::{kinds, Event, Manifest};
+use crate::store::Store;
+
+const POST_COMMIT: &str = include_str!("../../../hooks/post-commit");
+const POST_CHECKOUT: &str = include_str!("../../../hooks/post-checkout");
+const BEGIN: &str = "# >>> filo >>>";
+const END: &str = "# <<< filo <<<";
+
+pub struct InitReport {
+    pub already_initialized: bool,
+    pub filo_dir: PathBuf,
+    pub hooks: Vec<PathBuf>,
+}
+
+pub fn init(start: &Path, name: Option<&str>, goal: Option<&str>) -> Result<InitReport> {
+    let root = git::repo_root(start).context("`filo init` must run inside a git repository")?;
+    let store = Store::at(&root);
+    let already_initialized = store.is_initialized();
+    if !already_initialized {
+        let default_name = root
+            .file_name()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_else(|| "project".to_string());
+        let manifest = Manifest::new(name.unwrap_or(&default_name), goal.unwrap_or(""));
+        store.create_layout(&manifest)?;
+        store.append(&Event::new(
+            kinds::SESSION_START,
+            "filo",
+            json!({"reason": "init"}),
+        ))?;
+    }
+    let hooks_dir = git::hooks_dir(&root)?;
+    fs::create_dir_all(&hooks_dir)?;
+    let mut hooks = Vec::new();
+    for (hook_name, template) in [
+        ("post-commit", POST_COMMIT),
+        ("post-checkout", POST_CHECKOUT),
+    ] {
+        let path = hooks_dir.join(hook_name);
+        install_hook(&path, template)?;
+        hooks.push(path);
+    }
+    Ok(InitReport {
+        already_initialized,
+        filo_dir: store.filo_dir(),
+        hooks,
+    })
+}
+
+fn install_hook(path: &Path, template: &str) -> Result<()> {
+    let block = template
+        .split_once('\n')
+        .map(|(_, rest)| rest)
+        .unwrap_or(template);
+    let content = if !path.exists() {
+        template.to_string()
+    } else {
+        let existing = fs::read_to_string(path)?;
+        match (existing.find(BEGIN), existing.find(END)) {
+            (Some(b), Some(e)) if e >= b => {
+                let end = e + END.len();
+                format!("{}{}{}", &existing[..b], block.trim_end(), &existing[end..])
+            }
+            _ => format!("{}\n{}\n", existing.trim_end(), block.trim_end()),
+        }
+    };
+    fs::write(path, content)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755))?;
+    }
+    Ok(())
+}

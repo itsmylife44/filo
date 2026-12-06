@@ -1,0 +1,17 @@
+[package]
+name = "filo-cli"
+description = "filo — il filo conduttore tra i tuoi agenti AI"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "filo"
+path = "src/main.rs"
+
+[dependencies]
+filo-core.workspace = true
+clap.workspace = true
+anyhow.workspace = true
+serde_json.workspace = true
+chrono.workspace = true

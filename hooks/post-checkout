@@ -1,0 +1,7 @@
+#!/bin/sh
+# >>> filo >>>
+__filo_bin="${FILO_BIN:-filo}"
+if command -v "$__filo_bin" >/dev/null 2>&1; then
+  "$__filo_bin" capture branch "$1" "$2" "$3" >/dev/null 2>&1 || :
+fi
+# <<< filo <<<

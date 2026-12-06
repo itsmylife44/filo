@@ -1,0 +1,93 @@
+# Filo
+
+> Il filo conduttore tra i tuoi agenti AI.
+
+Git tracks **what** changed in your code. Filo tracks **why**, **how**, what
+was tried and discarded, and what's left to do — automatically, locally, in
+your repo, portable to any AI agent.
+
+Switch from Claude Code to Codex to Cursor mid-task without explaining the
+project from zero. No cloud, no account, no telemetry.
+
+**Status: M0 (MVP foundation).** Automatic git capture, explicit decision
+logging, budgeted prompt-ready export, and a base MCP server work today.
+Terminal/test capture, local compaction, and semantic search are next
+(see `docs/roadmap.md`).
+
+## Quickstart
+
+```sh
+cargo install --path crates/filo-cli   # builds the single `filo` binary
+
+cd your-repo
+filo init --goal "ship the billing refactor"
+
+# ...work normally. Every commit is captured automatically via git hooks.
+
+filo note "scartato Redis perché memoria insufficiente" --kind discarded --why "RAM < 512MB"
+filo note "use SQLite for the index" --kind decision --why "local-first, zero deps"
+filo note "wire the export into CI" --kind todo
+
+filo status                # what context is captured right now
+filo handoff               # prompt-ready markdown → paste into the next agent
+filo export --format json --out context.json
+filo export --budget 2000  # tighter token budget
+```
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `filo init [--goal] [--name]` | Create `.filo/`, install git hooks (idempotent, preserves your existing hooks) |
+| `filo note <text> [--kind note\|decision\|discarded\|todo\|blocker] [--why <reason>]` | Register explicit context |
+| `filo goal <text>` | Set the project goal used in handoffs |
+| `filo status` | Show captured context |
+| `filo handoff [--budget N] [--out FILE]` | Prompt-ready markdown package |
+| `filo export --format markdown\|json [--budget N] [--out FILE]` | Same, with JSON for structured import |
+| `filo capture commit` / `capture branch` | Called by git hooks; safe no-op when uninitialized |
+
+## MCP server (optional)
+
+Any MCP-compliant agent can query the context instead of receiving it all
+upfront. Zero dependencies — just Node ≥ 18:
+
+```sh
+claude mcp add filo -- node /path/to/filo/mcp-server/server.mjs
+```
+
+Tools: `get_session`, `search_decisions`, `get_blockers`,
+`get_failed_approaches`, `get_next_actions`. See `mcp-server/README.md`.
+
+## What lives in `.filo/`
+
+```
+.filo/
+├── filo.json            manifest (schema v1, project, config)
+├── session/current.jsonl   active session, append-only
+├── session/archive/        one file per commit
+└── decisions/              decision log + human-readable ledger (append-only)
+```
+
+Commit it. The context travels with the code — that's the point.
+The format is specified in `schema/` (MIT) so any tool can implement it.
+
+## Principles
+
+- **Automatic, not manual** — capture happens in background hooks.
+- **Local, not cloud** — nothing leaves your machine.
+- **Tool-agnostic** — plain markdown/JSON export works with agents that have
+  no MCP at all.
+- **Compact, not noisy** — token-budgeted export, on-demand search.
+- **Append-only** — agents can add to history, never rewrite it.
+
+## Docs
+
+- `docs/competitive-analysis.md` — why existing tools don't solve this
+- `docs/architecture.md` — layers, data flow, invariants, stack rationale
+- `docs/schema.md` — full schema reference
+- `docs/roadmap.md` — milestones with verification criteria
+
+## License
+
+Tool: **AGPL-3.0** (`LICENSE`). Schema/format: **MIT** (`schema/LICENSE`) —
+the format is the product; adopt it anywhere.

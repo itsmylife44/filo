@@ -1,0 +1,5 @@
+{"v":1,"id":"0b9c6a2e-7d3f-4c1a-9e8b-2f5d0a1b3c4d","ts":"2026-12-06T10:00:00Z","kind":"session_start","source":"filo","data":{"reason":"init"}}
+{"v":1,"id":"1c0d7b3f-8e4a-4d2b-af9c-3a6e1b2c4d5e","ts":"2026-12-06T10:05:00Z","kind":"decision","source":"user","data":{"text":"use SQLite for the vector index","reason":"local-first, single file, zero runtime deps"}}
+{"v":1,"id":"2d1e8c4a-9f5b-4e3c-b0ad-4b7f2c3d5e6f","ts":"2026-12-06T10:06:00Z","kind":"discarded","source":"user","data":{"text":"Redis for session cache","reason":"insufficient memory on target machines"}}
+{"v":1,"id":"3e2f9d5b-0a6c-4f4d-c1be-5c8a3d4e6f7a","ts":"2026-12-06T10:20:00Z","kind":"todo","source":"user","data":{"text":"wire the export budget into the MCP server"}}
+{"v":1,"id":"4f3a0e6c-1b7d-4a5e-d2cf-6d9b4e5f7a8b","ts":"2026-12-06T10:40:00Z","kind":"commit","source":"git","data":{"hash":"9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c","short_hash":"9f8e7d6","message":"add export budget trimming","author":"dev","branch":"main","files":[{"path":"crates/filo-core/src/export.rs","status":"M","insertions":42,"deletions":7}],"insertions":42,"deletions":7}}

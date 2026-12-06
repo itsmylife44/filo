@@ -1,0 +1,16 @@
+{
+  "name": "filo-mcp",
+  "version": "0.1.0",
+  "description": "Zero-dependency MCP stdio server exposing .filo/ context to any MCP-compliant agent",
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "bin": {
+    "filo-mcp": "./server.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node server.mjs"
+  }
+}

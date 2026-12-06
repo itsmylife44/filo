@@ -1,0 +1,105 @@
+# Filo architecture
+
+## Monorepo layout
+
+```
+filo/
+├── Cargo.toml              Rust workspace (release: lto, strip, 1 codegen unit)
+├── crates/
+│   ├── filo-core/          library: schema, store, git capture, export
+│   │   ├── src/
+│   │   │   ├── schema.rs   versioned event envelope + manifest types
+│   │   │   ├── store.rs    .filo/ layout, append-only JSONL, session archive
+│   │   │   ├── git.rs      git plumbing wrappers (log, diff-tree, hooks path)
+│   │   │   ├── init.rs     idempotent init + hook installation (marked blocks)
+│   │   │   ├── capture.rs  commit / branch capture
+│   │   │   └── export.rs   handoff gathering + budgeted markdown renderer
+│   │   └── tests/          integration tests on real temp git repos
+│   └── filo-cli/           the `filo` binary (clap)
+├── hooks/                  sh hook templates, embedded via include_str!
+├── mcp-server/             zero-dependency Node MCP stdio server (server.mjs)
+├── schema/                 MIT-licensed JSON Schema + examples (the product)
+└── docs/                   analysis, schema reference, roadmap
+```
+
+## Three layers, one data flow
+
+```
+ git commit ──► post-commit hook ──► filo capture commit ─┐
+ git checkout ► post-checkout hook ► filo capture branch ─┤
+ developer ───► filo note / --kind decision|todo|blocker ─┤
+ (M1) shell ──► filo capture command ─────────────────────┤
+ (M2) runner ─► filo capture tests ───────────────────────┤
+                                                          ▼
+                              .filo/session/current.jsonl  (append-only)
+                                                          │
+                          commit triggers archive_session │
+                                                          ▼
+                              .filo/session/archive/*.jsonl
+                              (M3: Ollama summarizes → 3 bullets → ledger,
+                               raw output pruned; deterministic fallback)
+                                                          │
+ explicit decisions / discarded approaches ───────────────┤
+                                                          ▼
+                              .filo/decisions/decisions.jsonl + ledger.md
+                              (append-only forever; M4: sqlite-vec index)
+                                                          │
+                    ┌─────────────────────────────────────┤
+                    ▼                                     ▼
+        filo export / handoff                    MCP server (stdio)
+        markdown (token budget) / JSON           get_session, search_decisions,
+        → paste into ANY agent                   get_blockers, get_failed_approaches,
+                                                 get_next_actions
+```
+
+## Invariants (non-negotiable principles, enforced in code)
+
+1. **Automatic, not manual** — hooks are installed by `filo init`; capture is a
+   no-op-safe background call (`|| :` in hooks, silent exit when uninitialized).
+   A hook can never block or fail a git operation.
+2. **Local, not cloud** — no network calls in the capture/storage/export path.
+   The only future network call is to a *localhost* Ollama (M3), and it has a
+   deterministic local fallback.
+3. **Tool-agnostic** — the export is plain markdown/JSON; the MCP server is a
+   bonus, not a requirement. The MIT schema is the contract.
+4. **Compact, not noisy** — export enforces a token budget by trimming
+   lowest-priority sections first (notes → files → commits → discarded →
+   decisions → todos/blockers); goal and stack are never trimmed.
+5. **Append-only** — `Store::append` is the only write path for events.
+   Decision events are mirrored to `decisions/decisions.jsonl` and
+   `ledger.md`, both opened append-only. No API rewrites or deletes them.
+   This prevents hallucination-overwrite: an agent can add history, never
+   rewrite it.
+
+## Stack choices and why
+
+- **Rust CLI** (over Go): single static binary, no runtime, fast cold start
+  (hooks run on every commit — startup latency is a feature), strong serde
+  story for the versioned schema. Workspace split keeps `filo-core` reusable
+  by future adapters (LSP bridge, editor plugins).
+- **JSONL in `.filo/`** (over a database for primary storage): append-only
+  writes are crash-safe (a torn last line is skipped by the lenient reader),
+  human-readable, diffable, and git-mergeable. SQLite enters only for the
+  rebuildable vector index (M4, gitignored).
+- **sh hooks** (over a daemon): zero-config, cross-platform (Git for Windows
+  ships sh), no resident process. Hooks call the binary; `FILO_BIN` overrides
+  the path for development. Existing user hooks are preserved: Filo installs a
+  marked block (`# >>> filo >>>`) and replaces only that block on re-init.
+- **Zero-dependency Node MCP server**: MCP stdio is newline-delimited JSON-RPC;
+  implementing `initialize`, `tools/list`, `tools/call` directly avoids a
+  dependency tree and matches the single-binary ethos. Node ≥ 18 is the only
+  requirement, and non-MCP agents don't need it at all.
+- **Ollama + small model for compaction** (M3): CPU-first, local, optional.
+  When absent, a deterministic mechanical summary (commit subject + stats +
+  explicit notes) keeps the pipeline working. Compaction quality degrades
+  gracefully; capture never depends on a model.
+
+## Session lifecycle
+
+- `filo init` → `session_start` event.
+- Events accumulate in `session/current.jsonl`.
+- On commit: the commit event is appended, then the whole session is renamed
+  to `session/archive/<UTCstamp>-<shorthash>.jsonl` and a fresh `session_start`
+  begins. Export reads the current session plus the last 12 archives.
+- M3 inserts the summarizer between archive and prune; the ledger stays
+  ≤ 50 KB after 100 sessions by construction (3 bullets per session).

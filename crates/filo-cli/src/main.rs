@@ -1,0 +1,232 @@
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use anyhow::{bail, Result};
+use clap::{Parser, Subcommand};
+use serde_json::json;
+
+use filo_core::schema::{kinds, Event};
+use filo_core::{capture, export, init, Store};
+
+#[derive(Parser)]
+#[command(
+    name = "filo",
+    version,
+    about = "Il filo conduttore tra i tuoi agenti AI — local, automatic engineering context"
+)]
+struct Cli {
+    #[command(subcommand)]
+    cmd: Cmd,
+}
+
+#[derive(Subcommand)]
+enum Cmd {
+    /// Initialize .filo/ and install Git capture hooks in the current repo
+    Init {
+        #[arg(long)]
+        goal: Option<String>,
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// Register a note, decision, discarded approach, todo or blocker
+    Note {
+        text: String,
+        #[arg(long, default_value = "note", value_parser = ["note", "decision", "discarded", "todo", "blocker"])]
+        kind: String,
+        #[arg(long)]
+        why: Option<String>,
+    },
+    /// Set the project goal used in handoff exports
+    Goal { text: String },
+    /// Show the current captured context
+    Status,
+    /// Capture events (called by Git hooks; safe no-op when not initialized)
+    Capture {
+        #[command(subcommand)]
+        what: CaptureCmd,
+    },
+    /// Generate a prompt-ready context package
+    Export {
+        #[arg(long, default_value = "markdown", value_parser = ["markdown", "json"])]
+        format: String,
+        #[arg(long)]
+        budget: Option<usize>,
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
+    /// Alias for `export --format markdown`
+    Handoff {
+        #[arg(long)]
+        budget: Option<usize>,
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
+}
+
+#[derive(Subcommand)]
+enum CaptureCmd {
+    Commit,
+    Branch {
+        prev: String,
+        new: String,
+        flag: String,
+    },
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    match run(cli) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("filo: {e:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run(cli: Cli) -> Result<()> {
+    let cwd = std::env::current_dir()?;
+    match cli.cmd {
+        Cmd::Init { goal, name } => {
+            let report = init::init(&cwd, name.as_deref(), goal.as_deref())?;
+            if report.already_initialized {
+                println!("filo: already initialized — hooks refreshed");
+            } else {
+                println!("filo: initialized {}", report.filo_dir.display());
+            }
+            for hook in &report.hooks {
+                println!("filo: hook installed {}", hook.display());
+            }
+            println!("filo: every commit is now captured automatically. Try `filo status`.");
+        }
+        Cmd::Capture { what } => {
+            let store = match Store::find(&cwd) {
+                Ok(s) => s,
+                Err(_) => return Ok(()),
+            };
+            let result = match what {
+                CaptureCmd::Commit => capture::commit(&store).map(|ev| {
+                    println!(
+                        "filo: commit captured {}",
+                        ev.data
+                            .get("short_hash")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("?")
+                    );
+                }),
+                CaptureCmd::Branch { prev, new, flag } => {
+                    capture::branch(&store, &prev, &new, &flag).map(|_| ())
+                }
+            };
+            if let Err(e) = result {
+                eprintln!("filo: capture skipped: {e:#}");
+            }
+        }
+        Cmd::Note { text, kind, why } => {
+            let store = Store::find(&cwd)?;
+            let mut data = json!({ "text": text });
+            if let Some(why) = why {
+                data["reason"] = json!(why);
+            }
+            store.append(&Event::new(&kind, "user", data))?;
+            println!("filo: {kind} recorded");
+        }
+        Cmd::Goal { text } => {
+            let store = Store::find(&cwd)?;
+            let mut manifest = store.manifest()?;
+            manifest.project.goal = text;
+            store.write_manifest(&manifest)?;
+            println!("filo: goal updated");
+        }
+        Cmd::Status => {
+            let store = Store::find(&cwd)?;
+            let manifest = store.manifest()?;
+            let session = store.session_events()?;
+            let decisions = store.decisions()?;
+            let archives = store.archives()?;
+            let recent = store.recent_events(12)?;
+            let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+            for ev in &session {
+                *counts.entry(ev.kind.clone()).or_default() += 1;
+            }
+            let last_commit = recent.iter().rev().find(|e| e.kind == kinds::COMMIT);
+            let n_decisions = decisions
+                .iter()
+                .filter(|e| e.kind == kinds::DECISION)
+                .count();
+            let n_discarded = decisions
+                .iter()
+                .filter(|e| e.kind == kinds::DISCARDED)
+                .count();
+            println!("filo — {}", manifest.project.name);
+            println!(
+                "goal: {}",
+                if manifest.project.goal.is_empty() {
+                    "(not set)"
+                } else {
+                    &manifest.project.goal
+                }
+            );
+            println!("active session: {} event(s)", session.len());
+            for (kind, n) in &counts {
+                println!("  {kind}: {n}");
+            }
+            match last_commit {
+                Some(ev) => println!(
+                    "last commit: {} {}",
+                    ev.data
+                        .get("short_hash")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("?"),
+                    ev.data
+                        .get("message")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .lines()
+                        .next()
+                        .unwrap_or("")
+                ),
+                None => println!("last commit: (none captured yet)"),
+            }
+            println!("decision log: {n_decisions} decision(s), {n_discarded} discarded");
+            println!("archived sessions: {}", archives.len());
+        }
+        Cmd::Export {
+            format,
+            budget,
+            out,
+        } => {
+            emit_handoff(&cwd, &format, budget, out)?;
+        }
+        Cmd::Handoff { budget, out } => {
+            emit_handoff(&cwd, "markdown", budget, out)?;
+        }
+    }
+    Ok(())
+}
+
+fn emit_handoff(
+    cwd: &std::path::Path,
+    format: &str,
+    budget: Option<usize>,
+    out: Option<PathBuf>,
+) -> Result<()> {
+    let store = Store::find(cwd)?;
+    let manifest = store.manifest()?;
+    let budget = budget.unwrap_or(manifest.export.default_budget_tokens as usize);
+    let handoff = export::gather(&store)?;
+    let content = match format {
+        "markdown" => export::render_markdown(&handoff, budget),
+        "json" => serde_json::to_string_pretty(&handoff)?,
+        other => bail!("unknown format: {other}"),
+    };
+    match out {
+        Some(path) => {
+            std::fs::write(&path, &content)?;
+            println!("filo: handoff written to {}", path.display());
+        }
+        None => println!("{content}"),
+    }
+    Ok(())
+}

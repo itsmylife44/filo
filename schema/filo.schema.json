@@ -1,0 +1,184 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://filo.dev/schema/v1/filo.schema.json",
+  "title": "Filo schema v1",
+  "description": "Event envelope and manifest for the .filo/ context directory. This schema is MIT-licensed; implement it in any tool.",
+  "$ref": "#/$defs/Event",
+  "$defs": {
+    "Event": {
+      "type": "object",
+      "required": ["v", "id", "ts", "kind", "source", "data"],
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Schema version of this event. Readers MUST skip events with v greater than their supported version, and MUST NOT crash on them."
+        },
+        "id": { "type": "string", "description": "Unique event id (UUID v4 recommended)." },
+        "ts": { "type": "string", "format": "date-time", "description": "UTC timestamp, RFC 3339." },
+        "kind": {
+          "type": "string",
+          "description": "Open string. Known kinds are listed in examples; unknown kinds MUST be preserved, not rejected.",
+          "examples": [
+            "session_start", "commit", "branch", "note", "decision",
+            "discarded", "todo", "blocker", "command", "test_result", "diagnostic"
+          ]
+        },
+        "source": {
+          "type": "string",
+          "description": "Who captured this event: git, terminal, tests, lsp, user, filo, or an agent name."
+        },
+        "data": { "type": "object" }
+      },
+      "allOf": [
+        { "if": { "properties": { "kind": { "const": "commit" } } }, "then": { "properties": { "data": { "$ref": "#/$defs/CommitData" } } } },
+        { "if": { "properties": { "kind": { "const": "branch" } } }, "then": { "properties": { "data": { "$ref": "#/$defs/BranchData" } } } },
+        { "if": { "properties": { "kind": { "const": "session_start" } } }, "then": { "properties": { "data": { "$ref": "#/$defs/SessionStartData" } } } },
+        { "if": { "properties": { "kind": { "enum": ["note", "decision", "discarded", "todo", "blocker"] } } }, "then": { "properties": { "data": { "$ref": "#/$defs/NoteData" } } } },
+        { "if": { "properties": { "kind": { "const": "command" } } }, "then": { "properties": { "data": { "$ref": "#/$defs/CommandData" } } } },
+        { "if": { "properties": { "kind": { "const": "test_result" } } }, "then": { "properties": { "data": { "$ref": "#/$defs/TestResultData" } } } },
+        { "if": { "properties": { "kind": { "const": "diagnostic" } } }, "then": { "properties": { "data": { "$ref": "#/$defs/DiagnosticData" } } } }
+      ]
+    },
+    "CommitData": {
+      "type": "object",
+      "required": ["hash", "short_hash", "message", "author", "branch", "files", "insertions", "deletions"],
+      "properties": {
+        "hash": { "type": "string" },
+        "short_hash": { "type": "string" },
+        "message": { "type": "string" },
+        "author": { "type": "string" },
+        "branch": { "type": "string" },
+        "files": { "type": "array", "items": { "$ref": "#/$defs/FileChange" } },
+        "insertions": { "type": "integer", "minimum": 0 },
+        "deletions": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "FileChange": {
+      "type": "object",
+      "required": ["path", "status", "insertions", "deletions"],
+      "properties": {
+        "path": { "type": "string" },
+        "status": { "type": "string", "description": "Git status letter: A, M, D, R, C, T, U." },
+        "insertions": { "type": "integer", "minimum": 0 },
+        "deletions": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "BranchData": {
+      "type": "object",
+      "required": ["from", "to", "head"],
+      "properties": {
+        "from": { "type": "string", "description": "Previous HEAD hash." },
+        "to": { "type": "string", "description": "Branch name checked out." },
+        "head": { "type": "string", "description": "New HEAD hash." }
+      }
+    },
+    "SessionStartData": {
+      "type": "object",
+      "properties": {
+        "reason": { "type": "string", "examples": ["init", "post-commit", "manual"] },
+        "after": { "type": "string", "description": "Commit short hash that triggered the archive, when reason is post-commit." }
+      }
+    },
+    "NoteData": {
+      "type": "object",
+      "required": ["text"],
+      "properties": {
+        "text": { "type": "string", "description": "For decision: the decision title. For discarded: the approach. For todo/blocker: the item." },
+        "reason": { "type": "string", "description": "Rationale (decision) or why it was discarded (discarded)." }
+      }
+    },
+    "CommandData": {
+      "type": "object",
+      "required": ["command", "exit_code"],
+      "properties": {
+        "command": { "type": "string" },
+        "exit_code": { "type": "integer" },
+        "cwd": { "type": "string" },
+        "duration_ms": { "type": "integer", "minimum": 0 },
+        "stdout": { "type": "string", "description": "Truncated, noise-filtered." },
+        "stderr": { "type": "string", "description": "Truncated, noise-filtered." },
+        "noise": { "type": "boolean", "description": "True when heuristics classify this as transient noise rather than a structural blocker." }
+      }
+    },
+    "TestResultData": {
+      "type": "object",
+      "required": ["runner", "total", "passed", "failed"],
+      "properties": {
+        "runner": { "type": "string", "examples": ["junit", "pytest", "playwright", "cargo-test"] },
+        "total": { "type": "integer", "minimum": 0 },
+        "passed": { "type": "integer", "minimum": 0 },
+        "failed": { "type": "integer", "minimum": 0 },
+        "skipped": { "type": "integer", "minimum": 0 },
+        "duration_ms": { "type": "integer", "minimum": 0 },
+        "flaky": { "type": "boolean" },
+        "failures": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name"],
+            "properties": {
+              "name": { "type": "string" },
+              "message": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "DiagnosticData": {
+      "type": "object",
+      "required": ["file", "severity", "message"],
+      "properties": {
+        "file": { "type": "string" },
+        "line": { "type": "integer", "minimum": 1 },
+        "severity": { "type": "string", "enum": ["error", "warning", "info", "hint"] },
+        "message": { "type": "string" },
+        "tool": { "type": "string", "examples": ["rust-analyzer", "tsserver", "eslint", "pyright"] }
+      }
+    },
+    "Manifest": {
+      "type": "object",
+      "required": ["schema_version", "filo_version", "created_at", "project", "capture", "compaction", "export"],
+      "properties": {
+        "schema_version": { "type": "integer", "minimum": 1 },
+        "filo_version": { "type": "string" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "project": {
+          "type": "object",
+          "required": ["name", "goal"],
+          "properties": {
+            "name": { "type": "string" },
+            "goal": { "type": "string" }
+          }
+        },
+        "capture": {
+          "type": "object",
+          "required": ["git", "terminal", "tests"],
+          "properties": {
+            "git": { "type": "boolean" },
+            "terminal": { "type": "boolean" },
+            "tests": { "type": "boolean" }
+          }
+        },
+        "compaction": {
+          "type": "object",
+          "required": ["provider", "model", "url", "trigger"],
+          "properties": {
+            "provider": { "type": "string", "examples": ["ollama", "none"] },
+            "model": { "type": "string" },
+            "url": { "type": "string" },
+            "trigger": { "type": "string", "enum": ["commit", "manual"] }
+          }
+        },
+        "export": {
+          "type": "object",
+          "required": ["default_budget_tokens"],
+          "properties": {
+            "default_budget_tokens": { "type": "integer", "minimum": 100 }
+          }
+        }
+      }
+    }
+  }
+}
