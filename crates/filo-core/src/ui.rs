@@ -9,9 +9,13 @@ use crate::{export, search};
 
 const INDEX_HTML: &str = include_str!("../../../ui/index.html");
 
+/// An HTTP response produced by [`route`].
 pub struct Response {
+    /// HTTP status code.
     pub status: u16,
+    /// Content-Type header value.
     pub content_type: &'static str,
+    /// Response body.
     pub body: String,
 }
 
@@ -23,6 +27,7 @@ fn json_resp(status: u16, v: Value) -> Response {
     }
 }
 
+/// Route a request path to a response: `/` (SPA), `/api/context`, `/api/search`.
 pub fn route(store: &Store, path: &str) -> Response {
     let (p, query) = path.split_once('?').unwrap_or((path, ""));
     match p {
@@ -103,6 +108,7 @@ fn url_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).to_string()
 }
 
+/// Serve the offline UI on 127.0.0.1:`port` until interrupted (read-only).
 pub fn serve(store: &Store, port: u16) -> Result<()> {
     let listener = TcpListener::bind(("127.0.0.1", port))?;
     let addr = listener.local_addr()?;

@@ -14,13 +14,20 @@ const BEGIN: &str = "# >>> filo >>>";
 const END: &str = "# <<< filo <<<";
 const ATTRIBUTES_BLOCK: &str = "# >>> filo >>>\n.filo/decisions/decisions.jsonl merge=union\n.filo/decisions/ledger.md merge=union\n.filo/session/current.jsonl merge=union\n.filo/session/archive/*.jsonl merge=union\n# <<< filo <<<";
 
+/// Outcome of `filo init`: what was created or refreshed.
 pub struct InitReport {
+    /// Whether `.filo/` already existed (hooks/attributes still refreshed).
     pub already_initialized: bool,
+    /// Path to the `.filo/` directory.
     pub filo_dir: PathBuf,
+    /// Installed git hook paths.
     pub hooks: Vec<PathBuf>,
+    /// Path to the `.gitattributes` carrying the union-merge block.
     pub gitattributes: PathBuf,
 }
 
+/// Initialize `.filo/`, install git hooks, and configure union merge.
+/// Idempotent: preserves existing hooks and foreign gitattributes.
 pub fn init(start: &Path, name: Option<&str>, goal: Option<&str>) -> Result<InitReport> {
     let root = git::repo_root(start).context("`filo init` must run inside a git repository")?;
     let store = Store::at(&root);
@@ -102,6 +109,8 @@ fn install_hook(path: &Path, template: &str) -> Result<()> {
     Ok(())
 }
 
+/// Resolve the filo binary the way the hooks do: `FILO_BIN` (path or name),
+/// else `filo` on `PATH`. Returns `None` when unresolvable.
 pub fn resolve_filo_binary(
     filo_bin_env: Option<&str>,
     path_env: Option<&std::ffi::OsStr>,

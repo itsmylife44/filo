@@ -7,8 +7,11 @@ use serde_json::{json, Value};
 use crate::schema::{kinds, Event};
 use crate::store::Store;
 
+/// Outcome of an import: how many entries were added vs skipped as duplicates.
 pub struct ImportReport {
+    /// Entries appended to the store.
     pub imported: usize,
+    /// Entries skipped because an identical kind+text already existed.
     pub skipped: usize,
 }
 
@@ -18,6 +21,8 @@ struct ImportEntry {
     reason: Option<String>,
 }
 
+/// Import a Filo JSON handoff, markdown handoff, or event JSONL file,
+/// appending with dedup. Never rewrites existing entries.
 pub fn import(store: &Store, path: &Path) -> Result<ImportReport> {
     let raw =
         std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;

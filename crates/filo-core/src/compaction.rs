@@ -8,16 +8,23 @@ use serde_json::{json, Value};
 use crate::schema::{kinds, CompactionConfig, Event};
 use crate::store::Store;
 
+/// Maximum bullets kept per session summary.
 pub const MAX_BULLETS: usize = 3;
+/// Maximum characters per summary bullet.
 pub const BULLET_CAP: usize = 120;
+/// Number of raw archived sessions retained before pruning.
 pub const RETENTION_ARCHIVES: usize = 12;
 const PROMPT_CAP: usize = 6000;
 
+/// A compacted session summary and the provider that produced it.
 pub struct Summary {
+    /// Up to [`MAX_BULLETS`] concise bullet points.
     pub bullets: Vec<String>,
+    /// `ollama` or `mechanical` (the deterministic fallback).
     pub provider: String,
 }
 
+/// Summarize an archived session into the ledger and prune old archives.
 pub fn compact_session(store: &Store, events: &[Event], label: &str) -> Result<Summary> {
     let cfg = store.manifest()?.compaction;
     let summary = summarize(events, &cfg);
@@ -26,6 +33,7 @@ pub fn compact_session(store: &Store, events: &[Event], label: &str) -> Result<S
     Ok(summary)
 }
 
+/// Summarize events via Ollama when reachable, else the mechanical fallback.
 pub fn summarize(events: &[Event], cfg: &CompactionConfig) -> Summary {
     if cfg.provider == "ollama" {
         if let Some(bullets) = ollama_bullets(events, cfg) {

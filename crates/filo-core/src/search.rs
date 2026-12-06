@@ -8,16 +8,24 @@ use serde::Serialize;
 use crate::schema::Event;
 use crate::store::Store;
 
+/// Dimensionality of the local embedding vectors.
 pub const DIM: usize = 256;
 
+/// A decision-log search result with its vector distance.
 #[derive(Debug, Clone, Serialize)]
 pub struct SearchHit {
+    /// Event id.
     pub id: String,
+    /// Event kind (`decision` or `discarded`).
     pub kind: String,
+    /// Decision text.
     pub text: String,
+    /// Rationale, when present.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    /// Event timestamp (RFC 3339).
     pub ts: String,
+    /// Distance to the query vector (lower is closer).
     pub distance: f64,
 }
 
@@ -30,6 +38,8 @@ fn fnv1a(bytes: &[u8]) -> u64 {
     h
 }
 
+/// Embed text into a normalized [`DIM`]-dimensional vector via deterministic
+/// feature hashing (words + character 3-grams). Fully offline.
 pub fn embed(text: &str) -> Vec<f32> {
     let mut v = vec![0f32; DIM];
     let lower = text.to_lowercase();
@@ -93,10 +103,12 @@ fn content_hash(events: &[Event]) -> String {
     format!("{h:016x}")
 }
 
+/// Path to the sqlite-vec index file (gitignored, rebuildable).
 pub fn index_path(store: &Store) -> std::path::PathBuf {
     store.filo_dir().join("index").join("decisions.sqlite")
 }
 
+/// Open the index, rebuilding it automatically when the decision log changed.
 pub fn open_index(store: &Store) -> Result<Connection> {
     register_vec();
     let path = index_path(store);
@@ -127,6 +139,7 @@ pub fn open_index(store: &Store) -> Result<Connection> {
     Ok(conn)
 }
 
+/// Re-embed and reinsert all decision events into the index (transactional).
 pub fn rebuild(conn: &Connection, events: &[Event]) -> Result<()> {
     conn.execute_batch("BEGIN; DELETE FROM vec_decisions; DELETE FROM decisions_meta;")?;
     {
@@ -155,6 +168,7 @@ pub fn rebuild(conn: &Connection, events: &[Event]) -> Result<()> {
     Ok(())
 }
 
+/// KNN search over the decision log; returns up to `limit` closest hits.
 pub fn search(conn: &Connection, query: &str, limit: usize) -> Result<Vec<SearchHit>> {
     let emb = embed(query);
     if emb.iter().all(|x| *x == 0.0) {

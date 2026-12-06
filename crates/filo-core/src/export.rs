@@ -8,10 +8,14 @@ use serde::Serialize;
 use crate::schema::{kinds, CommitData, Event, SCHEMA_VERSION};
 use crate::store::Store;
 
+/// A timestamped text entry (decision, note, todo, blocker) in a handoff.
 #[derive(Debug, Clone, Serialize)]
 pub struct Entry {
+    /// When the entry was recorded.
     pub ts: DateTime<Utc>,
+    /// Entry text.
     pub text: String,
+    /// Rationale, when present.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
 }
@@ -26,59 +30,96 @@ impl Entry {
     }
 }
 
+/// A failed command surfaced in the handoff.
 #[derive(Debug, Clone, Serialize)]
 pub struct CommandEntry {
+    /// When it ran.
     pub ts: DateTime<Utc>,
+    /// Command line.
     pub command: String,
+    /// Exit code.
     pub exit_code: i32,
+    /// Last stderr line, when available.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
 }
 
+/// The latest test run for a runner, surfaced in the handoff.
 #[derive(Debug, Clone, Serialize)]
 pub struct TestRunEntry {
+    /// When the report was ingested.
     pub ts: DateTime<Utc>,
+    /// Runner name (junit, pytest, playwright).
     pub runner: String,
+    /// Total tests.
     pub total: u32,
+    /// Passed tests.
     pub passed: u32,
+    /// Failed tests.
     pub failed: u32,
+    /// Whether flakiness was detected.
     pub flaky: bool,
+    /// Names of failed tests.
     pub failure_names: Vec<String>,
 }
 
+/// A command that failed repeatedly, linked to its likely fix commit.
 #[derive(Debug, Clone, Serialize)]
 pub struct RecurringFailure {
+    /// Command line.
     pub command: String,
+    /// Exit code.
     pub exit_code: i32,
+    /// Number of occurrences in the recent window.
     pub count: usize,
+    /// First commit after the last failure (heuristic fix link), if any.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fix_commit: Option<String>,
 }
 
+/// The full context package rendered into markdown / JSON / AGENTS.md.
 #[derive(Debug, Serialize)]
 pub struct Handoff {
+    /// Schema version of the export.
     pub schema_version: u32,
+    /// When the handoff was generated.
     pub generated_at: DateTime<Utc>,
+    /// Project name.
     pub project: String,
+    /// Project goal.
     pub goal: String,
+    /// Detected stack.
     pub stack: Vec<String>,
+    /// Number of archived sessions.
     pub sessions_archived: usize,
+    /// Recent commits (newest first).
     pub commits: Vec<CommitData>,
+    /// Files touched by recent commits.
     pub files_touched: Vec<String>,
+    /// Long-term decisions.
     pub decisions: Vec<Entry>,
+    /// Discarded approaches.
     pub discarded: Vec<Entry>,
+    /// Open TODO / next actions.
     pub next_actions: Vec<Entry>,
+    /// Open blockers.
     pub blockers: Vec<Entry>,
+    /// Recent failed commands.
     pub failed_commands: Vec<CommandEntry>,
+    /// Latest test run per runner.
     pub test_runs: Vec<TestRunEntry>,
+    /// Recurring failures with fix links.
     pub recurring_failures: Vec<RecurringFailure>,
+    /// Recent notes.
     pub notes: Vec<Entry>,
 }
 
+/// Gather the full handoff context for the repository.
 pub fn gather(store: &Store) -> Result<Handoff> {
     gather_scoped(store, None)
 }
 
+/// Gather handoff context, optionally scoped to a monorepo subproject path.
 pub fn gather_scoped(store: &Store, scope: Option<&str>) -> Result<Handoff> {
     let scope_norm = scope
         .map(|s| s.replace('\\', "/").trim_matches('/').to_string())
@@ -293,6 +334,7 @@ pub fn gather_scoped(store: &Store, scope: Option<&str>) -> Result<Handoff> {
     })
 }
 
+/// Detect the project stack from marker files at the repo root.
 pub fn detect_stack(root: &Path) -> Vec<String> {
     const MARKERS: &[(&str, &str)] = &[
         ("Cargo.toml", "Rust"),
@@ -317,6 +359,7 @@ pub fn detect_stack(root: &Path) -> Vec<String> {
     out
 }
 
+/// Estimate token count as ceil(chars / 4) (model-agnostic heuristic).
 pub fn estimate_tokens(text: &str) -> usize {
     text.chars().count().div_ceil(4)
 }
@@ -526,6 +569,7 @@ fn hard_cut(out: String, budget: usize) -> String {
     }
 }
 
+/// Render a prompt-ready markdown handoff within a token budget.
 pub fn render_markdown(h: &Handoff, budget: usize) -> String {
     let mut sections = build_sections(h);
     let header = |tokens: usize| -> String {
@@ -554,6 +598,7 @@ pub fn render_markdown(h: &Handoff, budget: usize) -> String {
     hard_cut(out, budget)
 }
 
+/// Render an AGENTS.md-compatible view within a token budget.
 pub fn render_agents_md(h: &Handoff, budget: usize) -> String {
     let mut sections = build_sections(h);
     let header = format!(

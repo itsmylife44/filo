@@ -6,6 +6,7 @@ use anyhow::{bail, Context, Result};
 
 use crate::schema::{CommitData, FileChange};
 
+/// Run a git command in `dir`, returning trimmed stdout; error on failure.
 pub fn git(dir: &Path, args: &[&str]) -> Result<String> {
     let out = Command::new("git")
         .arg("-C")
@@ -23,6 +24,7 @@ pub fn git(dir: &Path, args: &[&str]) -> Result<String> {
     Ok(String::from_utf8_lossy(&out.stdout).trim_end().to_string())
 }
 
+/// Resolve the repository root containing `start`.
 pub fn repo_root(start: &Path) -> Result<PathBuf> {
     Ok(PathBuf::from(git(
         start,
@@ -30,10 +32,12 @@ pub fn repo_root(start: &Path) -> Result<PathBuf> {
     )?))
 }
 
+/// Name of the currently checked-out branch.
 pub fn current_branch(root: &Path) -> Result<String> {
     git(root, &["rev-parse", "--abbrev-ref", "HEAD"])
 }
 
+/// Absolute path to the repository's hooks directory (worktree-aware).
 pub fn hooks_dir(root: &Path) -> Result<PathBuf> {
     let p = git(root, &["rev-parse", "--git-path", "hooks"])?;
     let path = PathBuf::from(&p);
@@ -44,6 +48,7 @@ pub fn hooks_dir(root: &Path) -> Result<PathBuf> {
     })
 }
 
+/// Collect HEAD commit metadata and per-file diff stats.
 pub fn head_commit(root: &Path) -> Result<CommitData> {
     let meta = git(root, &["log", "-1", "--format=%H%x1f%h%x1f%an%x1f%B"])?;
     let mut parts = meta.splitn(4, '\u{1f}');

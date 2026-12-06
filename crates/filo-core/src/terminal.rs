@@ -8,13 +8,18 @@ use serde_json::json;
 use crate::schema::{kinds, Event};
 use crate::store::Store;
 
+/// Maximum characters of captured output kept per stream (tail-biased).
 pub const OUTPUT_CAP: usize = 2000;
 const BUFFER_CAP: usize = 65536;
 
+/// How a captured command is treated by the noise filter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CommandClass {
+    /// Routine success: not recorded at all.
     Skip,
+    /// Transient failure (typo, Ctrl-C, syntax error): recorded, flagged noise.
     Noise,
+    /// Meaningful event (verify success or structural failure): recorded.
     Signal,
 }
 
@@ -62,6 +67,7 @@ const TRANSIENT_MARKERS: &[&str] = &[
     "parse error",
 ];
 
+/// Classify a command as Skip (noise), Noise (transient failure), or Signal.
 pub fn classify(command: &str, exit_code: i32, stderr: &str) -> CommandClass {
     let cmd = command.to_lowercase();
     let err = stderr.to_lowercase();
@@ -81,6 +87,7 @@ pub fn classify(command: &str, exit_code: i32, stderr: &str) -> CommandClass {
     }
 }
 
+/// Truncate captured output to its tail, marking the cut.
 pub fn truncate_output(s: &str) -> String {
     let trimmed = s.trim_end();
     let n = trimmed.chars().count();
@@ -91,15 +98,23 @@ pub fn truncate_output(s: &str) -> String {
     format!("…(truncated)\n{tail}")
 }
 
+/// A terminal command to record.
 pub struct CommandRecord {
+    /// Command line as executed.
     pub command: String,
+    /// Process exit code.
     pub exit_code: i32,
+    /// Wall-clock duration, when known.
     pub duration_ms: Option<u64>,
+    /// Working directory, when known.
     pub cwd: Option<String>,
+    /// Captured stdout (truncated), when available.
     pub stdout: Option<String>,
+    /// Captured stderr (truncated), when available.
     pub stderr: Option<String>,
 }
 
+/// Record a command event unless it classifies as Skip; returns the event.
 pub fn record_command(store: &Store, rec: CommandRecord) -> Result<Option<Event>> {
     let class = classify(
         &rec.command,
@@ -131,6 +146,7 @@ pub fn record_command(store: &Store, rec: CommandRecord) -> Result<Option<Event>
     Ok(Some(ev))
 }
 
+/// Drain the shell spool into command events; returns how many were recorded.
 pub fn drain_spool(store: &Store) -> Result<usize> {
     let spool = store.filo_dir().join("session").join("commands.spool");
     if !spool.is_file() {
@@ -166,6 +182,7 @@ pub fn drain_spool(store: &Store) -> Result<usize> {
     Ok(n)
 }
 
+/// Run a command, stream its output live, capture it, and return its exit code.
 pub fn run(store: Option<&Store>, argv: &[String]) -> Result<i32> {
     if argv.is_empty() {
         bail!("usage: filo run -- <command> [args...]");

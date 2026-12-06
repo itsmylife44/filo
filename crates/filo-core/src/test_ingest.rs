@@ -9,9 +9,12 @@ use crate::store::Store;
 
 const MESSAGE_CAP: usize = 500;
 
+/// A single failed test extracted from a runner report.
 #[derive(Debug, Clone)]
 pub struct TestFailure {
+    /// Test name / node id.
     pub name: String,
+    /// Failure message (truncated).
     pub message: String,
 }
 
@@ -31,6 +34,8 @@ fn cap(s: &str) -> String {
     s.chars().take(MESSAGE_CAP).collect()
 }
 
+/// Ingest a JUnit XML, pytest JSON, or Playwright JSON report as a
+/// `test_result` event, detecting flaky tests against prior runs this session.
 pub fn ingest(store: &Store, path: &Path) -> Result<Event> {
     let raw =
         std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;

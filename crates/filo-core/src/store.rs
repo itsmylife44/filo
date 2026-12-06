@@ -9,17 +9,21 @@ use serde_json::json;
 
 use crate::schema::{kinds, Event, Manifest, SCHEMA_VERSION};
 
+/// Handle to a repository's `.filo/` context directory.
 pub struct Store {
+    /// Repository root that contains `.filo/`.
     pub repo_root: PathBuf,
 }
 
 impl Store {
+    /// Open a store rooted at an explicit repository root.
     pub fn at(repo_root: &Path) -> Self {
         Self {
             repo_root: repo_root.to_path_buf(),
         }
     }
 
+    /// Find the nearest `.filo/` by walking up from `start`; error if none.
     pub fn find(start: &Path) -> Result<Self> {
         let mut cur = Some(start);
         while let Some(dir) = cur {
@@ -34,34 +38,42 @@ impl Store {
         )
     }
 
+    /// Path to the `.filo/` directory.
     pub fn filo_dir(&self) -> PathBuf {
         self.repo_root.join(".filo")
     }
 
+    /// Whether `.filo/filo.json` exists.
     pub fn is_initialized(&self) -> bool {
         self.filo_dir().join("filo.json").is_file()
     }
 
+    /// Path to the manifest (`filo.json`).
     pub fn manifest_path(&self) -> PathBuf {
         self.filo_dir().join("filo.json")
     }
 
+    /// Path to the active session log.
     pub fn session_path(&self) -> PathBuf {
         self.filo_dir().join("session").join("current.jsonl")
     }
 
+    /// Path to the archived-session directory.
     pub fn archive_dir(&self) -> PathBuf {
         self.filo_dir().join("session").join("archive")
     }
 
+    /// Path to the long-term decision log.
     pub fn decisions_path(&self) -> PathBuf {
         self.filo_dir().join("decisions").join("decisions.jsonl")
     }
 
+    /// Path to the human-readable decision ledger.
     pub fn ledger_path(&self) -> PathBuf {
         self.filo_dir().join("decisions").join("ledger.md")
     }
 
+    /// Create the `.filo/` layout and seed files if absent (idempotent).
     pub fn create_layout(&self, manifest: &Manifest) -> Result<()> {
         fs::create_dir_all(self.archive_dir())?;
         fs::create_dir_all(self.filo_dir().join("decisions"))?;
@@ -87,12 +99,14 @@ impl Store {
         Ok(())
     }
 
+    /// Read and parse the manifest.
     pub fn manifest(&self) -> Result<Manifest> {
         let raw = fs::read_to_string(self.manifest_path())
             .with_context(|| format!("reading {}", self.manifest_path().display()))?;
         Ok(serde_json::from_str(&raw)?)
     }
 
+    /// Overwrite the manifest (config only; never the decision log).
     pub fn write_manifest(&self, manifest: &Manifest) -> Result<()> {
         fs::write(
             self.manifest_path(),
@@ -101,6 +115,8 @@ impl Store {
         Ok(())
     }
 
+    /// Append an event to the session log; mirror decisions/discarded to the
+    /// append-only decision log and ledger. The only write path for events.
     pub fn append(&self, ev: &Event) -> Result<()> {
         append_jsonl(&self.session_path(), ev)?;
         if ev.kind == kinds::DECISION || ev.kind == kinds::DISCARDED {
@@ -121,14 +137,17 @@ impl Store {
         Ok(())
     }
 
+    /// Events in the active session.
     pub fn session_events(&self) -> Result<Vec<Event>> {
         read_jsonl(&self.session_path())
     }
 
+    /// All long-term decision and discarded events.
     pub fn decisions(&self) -> Result<Vec<Event>> {
         read_jsonl(&self.decisions_path())
     }
 
+    /// Archived session files, sorted oldest-first by name.
     pub fn archives(&self) -> Result<Vec<PathBuf>> {
         let dir = self.archive_dir();
         if !dir.is_dir() {
@@ -143,6 +162,8 @@ impl Store {
         Ok(files)
     }
 
+    /// Events from the last `max_archives` archives plus the active session,
+    /// in chronological order.
     pub fn recent_events(&self, max_archives: usize) -> Result<Vec<Event>> {
         let archives = self.archives()?;
         let skip = archives.len().saturating_sub(max_archives);
@@ -154,6 +175,8 @@ impl Store {
         Ok(out)
     }
 
+    /// Archive the active session under `<stamp>-<label>.jsonl`, start a fresh
+    /// session, and return the archived events.
     pub fn archive_session(&self, label: &str) -> Result<Vec<Event>> {
         let cur = self.session_path();
         if !cur.is_file() {
@@ -181,6 +204,8 @@ fn append_jsonl<T: Serialize>(path: &Path, item: &T) -> Result<()> {
     Ok(())
 }
 
+/// Read a JSONL event log leniently: skip blank/malformed lines and events
+/// with a schema version newer than supported, and dedup by event id.
 pub fn read_jsonl(path: &Path) -> Result<Vec<Event>> {
     if !path.is_file() {
         return Ok(Vec::new());
