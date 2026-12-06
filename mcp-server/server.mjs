@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { createInterface } from 'node:readline';
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 
 const SCHEMA_VERSION = 1;
@@ -80,6 +81,30 @@ function searchDecisions(query, limit = 10) {
   return scored.slice(0, limit).map((x) => ({ ...entry(x.ev), score: x.score }));
 }
 
+function vectorSearch(query, limit) {
+  const bin = process.env.FILO_BIN || 'filo';
+  const cwd = FILO_DIR ? path.dirname(FILO_DIR) : process.cwd();
+  try {
+    const r = spawnSync(bin, ['search', query, '--format', 'json', '--limit', String(limit)], {
+      cwd,
+      encoding: 'utf8',
+      timeout: 15000,
+      windowsHide: true,
+    });
+    if (r.status === 0 && r.stdout) {
+      const parsed = JSON.parse(r.stdout);
+      return (parsed.results || []).map((h) => ({
+        ts: h.ts,
+        kind: h.kind,
+        text: h.text,
+        reason: h.reason ?? null,
+        distance: h.distance,
+      }));
+    }
+  } catch {}
+  return null;
+}
+
 const TOOLS = [
   {
     name: 'get_session',
@@ -95,7 +120,7 @@ const TOOLS = [
   {
     name: 'search_decisions',
     description:
-      'Search the long-term decision log (architectural decisions and discarded approaches with reasons). Keyword search; semantic search arrives with the local vector index.',
+      'Search the long-term decision log (architectural decisions and discarded approaches with reasons). Vector recall via the local sqlite-vec index when the filo binary is available; keyword fallback otherwise.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -140,8 +165,12 @@ function callTool(name, args) {
       if (args && args.include_archives) result.archived_sessions = archivedSessions(5);
       return result;
     }
-    case 'search_decisions':
-      return { query: args.query, results: searchDecisions(args.query, args.limit || 10) };
+    case 'search_decisions': {
+      const limit = args.limit || 10;
+      const vector = vectorSearch(args.query, limit);
+      if (vector) return { query: args.query, mode: 'vector', results: vector };
+      return { query: args.query, mode: 'keyword', results: searchDecisions(args.query, limit) };
+    }
     case 'get_blockers':
       return { blockers: recentEvents().filter((ev) => ev.kind === 'blocker').map(entry) };
     case 'get_failed_approaches':

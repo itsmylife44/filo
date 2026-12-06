@@ -72,15 +72,22 @@ is absent or unreachable.
   (no Ollama installed); the loopback guard, timeout, and fallback paths are
   tested. Non-loopback URLs are rejected by construction.
 
-## M4 — Local semantic search
+## M4 — Local semantic search ✓ (done 2026-12-06)
 
 Scope: sqlite-vec index in `.filo/index/` (gitignored, rebuildable),
-`filo search "<query>"`, MCP `search_decisions` upgraded from keyword to
-vector recall.
+`filo search "<query>"` (text/JSON output, `--rebuild`), MCP
+`search_decisions` upgraded to vector recall with keyword fallback.
+Embeddings: deterministic local feature hashing (words + char 3-grams,
+256 dims, L2-normalized) — fully offline, no model server; neural
+embeddings remain a future upgrade.
 
-**Verify:** recall@5 ≥ 0.8 on a fixture decision set; index rebuild < 1 s for
-1000 entries; `filo search` works offline with no model server (embeddings
-cached locally).
+**Verify (executed):**
+- recall@5 ≥ 0.8 on a 20-decision fixture set with 10 queries
+  (integration test). ✓
+- Index rebuild < 1 s for 1000 entries (integration test). ✓
+- Works offline: no network in the search path; live CLI demo (English and
+  Italian queries) and MCP `mode: "vector"` verified. ✓
+- Index auto-rebuilds when the decision log changes (integration test). ✓
 
 ## M5 — Import + agent integrations + failure patterns
 

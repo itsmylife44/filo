@@ -43,7 +43,7 @@ filo/
  explicit decisions / discarded approaches ───────────────┤
                                                           ▼
                               .filo/decisions/decisions.jsonl + ledger.md
-                              (append-only forever; M4: sqlite-vec index)
+                              (append-only forever; sqlite-vec index in index/)
                                                           │
                     ┌─────────────────────────────────────┤
                     ▼                                     ▼
@@ -81,7 +81,7 @@ filo/
 - **JSONL in `.filo/`** (over a database for primary storage): append-only
   writes are crash-safe (a torn last line is skipped by the lenient reader),
   human-readable, diffable, and git-mergeable. SQLite enters only for the
-  rebuildable vector index (M4, gitignored).
+  rebuildable vector index (gitignored).
 - **sh hooks** (over a daemon): zero-config, cross-platform (Git for Windows
   ships sh), no resident process. Hooks call the binary; `FILO_BIN` overrides
   the path for development. Existing user hooks are preserved: Filo installs a

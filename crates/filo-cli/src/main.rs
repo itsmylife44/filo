@@ -7,7 +7,7 @@ use clap::{Parser, Subcommand};
 use serde_json::json;
 
 use filo_core::schema::{kinds, Event};
-use filo_core::{capture, export, init, terminal, test_ingest, Store};
+use filo_core::{capture, export, init, search, terminal, test_ingest, Store};
 
 #[derive(Parser)]
 #[command(
@@ -66,6 +66,16 @@ enum Cmd {
     Run {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true, required = true)]
         argv: Vec<String>,
+    },
+    /// Search the decision log with the local vector index (offline)
+    Search {
+        query: String,
+        #[arg(long, default_value = "5")]
+        limit: usize,
+        #[arg(long, default_value = "text", value_parser = ["text", "json"])]
+        format: String,
+        #[arg(long)]
+        rebuild: bool,
     },
 }
 
@@ -279,6 +289,44 @@ fn run(cli: Cli) -> Result<()> {
             let store = Store::find(&cwd).ok();
             let code = terminal::run(store.as_ref(), &argv)?;
             std::process::exit(code);
+        }
+        Cmd::Search {
+            query,
+            limit,
+            format,
+            rebuild,
+        } => {
+            let store = Store::find(&cwd)?;
+            if rebuild {
+                let path = search::index_path(&store);
+                if path.exists() {
+                    std::fs::remove_file(&path)?;
+                }
+            }
+            let conn = search::open_index(&store)?;
+            let hits = search::search(&conn, &query, limit)?;
+            if format == "json" {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({"query": query, "results": hits}))?
+                );
+            } else if hits.is_empty() {
+                println!("filo: no matching decisions");
+            } else {
+                for (i, h) in hits.iter().enumerate() {
+                    println!(
+                        "{}. [{}] {}{} (dist {:.3})",
+                        i + 1,
+                        h.kind,
+                        h.text,
+                        h.reason
+                            .as_deref()
+                            .map(|r| format!(" — {r}"))
+                            .unwrap_or_default(),
+                        h.distance
+                    );
+                }
+            }
         }
     }
     Ok(())

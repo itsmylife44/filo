@@ -63,7 +63,8 @@ Machine-readable contract: `schema/filo.schema.json` (MIT).
 - `filo.json` — manifest (project name/goal, capture flags, compaction
   provider/model/url/trigger, export default budget). Editable by the user
   (`filo goal`, hand edits); not part of the append-only guarantee.
-- `index/` — rebuildable vector index (M4), gitignored.
+- `index/decisions.sqlite` — rebuildable sqlite-vec vector index over the
+  decision log (auto-rebuilt when decisions change), gitignored.
 
 ## Export formats
 

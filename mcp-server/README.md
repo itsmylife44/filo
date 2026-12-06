@@ -28,7 +28,7 @@ Generic MCP client config:
 | Tool | Returns |
 |---|---|
 | `get_session` | Active session events; `include_archives: true` adds recent archived sessions |
-| `search_decisions` | Keyword search over the decision log (semantic recall arrives with M4's local vector index) |
+| `search_decisions` | Vector recall over the decision log via the local sqlite-vec index (calls `filo search`); keyword fallback when the binary is unavailable |
 | `get_blockers` | Open blockers from recent sessions |
 | `get_failed_approaches` | Discarded approaches with reasons — agents should not retry these blindly |
 | `get_next_actions` | TODO / next actions |

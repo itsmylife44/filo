@@ -467,3 +467,88 @@ fn hundred_sessions_keep_ledger_under_50kb() {
     assert!(md.contains("decision 90"));
     assert!(md.contains("final blocker"));
 }
+
+#[test]
+fn search_recall_at_five() {
+    let repo = temp_repo();
+    init::init(repo.path(), None, None).unwrap();
+    let store = Store::at(repo.path());
+    fs::copy(fixture("search_decisions.jsonl"), store.decisions_path()).unwrap();
+    let conn = filo_core::search::open_index(&store).unwrap();
+    let queries: Vec<(&str, Vec<&str>)> = vec![
+        ("sqlite vector index", vec!["d01", "d20"]),
+        ("redis cache memory", vec!["d03", "d04"]),
+        ("append-only decision log agents", vec!["d14", "d06"]),
+        ("git hooks install", vec!["d10"]),
+        ("flaky test detection", vec!["d13", "d12"]),
+        ("handoff markdown export agents", vec!["d08"]),
+        ("ollama local model compaction", vec!["d07"]),
+        ("shell spool overhead", vec!["d16", "d17"]),
+        ("license MIT schema", vec!["d15"]),
+        ("offline embedding search", vec!["d19", "d20"]),
+    ];
+    let mut total = 0.0;
+    for (q, relevant) in &queries {
+        let hits = filo_core::search::search(&conn, q, 5).unwrap();
+        let ids: std::collections::HashSet<&str> = hits.iter().map(|h| h.id.as_str()).collect();
+        let found = relevant.iter().filter(|r| ids.contains(**r)).count();
+        total += found as f64 / relevant.len() as f64;
+    }
+    let recall = total / queries.len() as f64;
+    assert!(recall >= 0.8, "recall@5 = {recall:.2}");
+}
+
+#[test]
+fn index_rebuild_1000_entries_under_1s() {
+    let repo = temp_repo();
+    init::init(repo.path(), None, None).unwrap();
+    let store = Store::at(repo.path());
+    let mut lines = String::new();
+    for i in 0..1000 {
+        let ev = Event::new(
+            kinds::DECISION,
+            "user",
+            json!({"text": format!("decision {i} about topic {} with rationale", i % 20), "reason": format!("reason {i}")}),
+        );
+        lines.push_str(&serde_json::to_string(&ev).unwrap());
+        lines.push('\n');
+    }
+    fs::write(store.decisions_path(), lines).unwrap();
+    let start = std::time::Instant::now();
+    let conn = filo_core::search::open_index(&store).unwrap();
+    let elapsed = start.elapsed();
+    assert!(
+        elapsed < std::time::Duration::from_secs(1),
+        "rebuild took {elapsed:?}"
+    );
+    let hits = filo_core::search::search(&conn, "topic 7", 5).unwrap();
+    assert!(!hits.is_empty());
+}
+
+#[test]
+fn index_auto_rebuilds_when_decisions_change() {
+    let repo = temp_repo();
+    init::init(repo.path(), None, None).unwrap();
+    let store = Store::at(repo.path());
+    store
+        .append(&Event::new(
+            kinds::DECISION,
+            "user",
+            json!({"text": "use SQLite for the index"}),
+        ))
+        .unwrap();
+    let conn = filo_core::search::open_index(&store).unwrap();
+    let hits = filo_core::search::search(&conn, "sqlite index", 5).unwrap();
+    assert_eq!(hits.len(), 1);
+    drop(conn);
+    store
+        .append(&Event::new(
+            kinds::DECISION,
+            "user",
+            json!({"text": "use Postgres for billing"}),
+        ))
+        .unwrap();
+    let conn2 = filo_core::search::open_index(&store).unwrap();
+    let hits2 = filo_core::search::search(&conn2, "postgres billing", 5).unwrap();
+    assert_eq!(hits2[0].text, "use Postgres for billing");
+}

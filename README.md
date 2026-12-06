@@ -9,12 +9,13 @@ your repo, portable to any AI agent.
 Switch from Claude Code to Codex to Cursor mid-task without explaining the
 project from zero. No cloud, no account, no telemetry.
 
-**Status: M0–M3.** Automatic git capture, terminal capture (bash/zsh/fish/
-PowerShell wrappers + `filo run`), test-runner ingestion (JUnit XML, pytest
-JSON, Playwright JSON with flaky detection), commit-triggered compaction
-(Ollama with deterministic fallback), explicit decision logging, budgeted
-prompt-ready export, and a base MCP server work today. Semantic search is
-next (see `docs/roadmap.md`).
+**Status: M0–M4 (MVP complete).** Automatic git capture, terminal capture
+(bash/zsh/fish/PowerShell wrappers + `filo run`), test-runner ingestion
+(JUnit XML, pytest JSON, Playwright JSON with flaky detection),
+commit-triggered compaction (Ollama with deterministic fallback), offline
+semantic search (`filo search`, sqlite-vec), explicit decision logging,
+budgeted prompt-ready export, and a base MCP server all work today.
+See `docs/roadmap.md` for what's next.
 
 ## Quickstart
 
@@ -49,6 +50,7 @@ filo export --budget 2000  # tighter token budget
 | `filo export --format markdown\|json [--budget N] [--out FILE]` | Same, with JSON for structured import |
 | `filo capture commit` / `branch` / `command` / `drain` | Called by hooks and shell wrappers; safe no-op when uninitialized |
 | `filo capture tests <file>` | Ingest a JUnit XML / pytest JSON / Playwright JSON report, with flaky detection |
+| `filo search <query> [--limit N] [--format text\|json] [--rebuild]` | Vector search over the decision log, fully offline |
 
 ## Terminal capture
 
@@ -98,6 +100,22 @@ to a deterministic mechanical summary when Ollama is absent — capture never
 depends on a model. Raw archives are pruned beyond the last 12 sessions;
 decisions persist forever. Configure in `.filo/filo.json` under `compaction`
 (`provider`: `ollama` or `none`, `model`, `url`).
+
+## Semantic search
+
+```sh
+filo search "scelte database"
+filo search "cache memory" --limit 3 --format json
+```
+
+Queries a local sqlite-vec index over the decision log — fully offline, no
+model server, no network. Embeddings are deterministic feature hashing
+(words + character 3-grams, 256 dims, L2-normalized): lexical + fuzzy vector
+recall that works on any machine with zero setup. The index lives in
+`.filo/index/` (gitignored) and rebuilds automatically when decisions change.
+Neural embeddings (e.g. via Ollama) are a possible future upgrade; the local
+path never needs them. The MCP `search_decisions` tool uses the same vector
+recall, with keyword fallback when the `filo` binary is unavailable.
 
 ## MCP server (optional)
 

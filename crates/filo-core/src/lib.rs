@@ -4,6 +4,7 @@ pub mod export;
 pub mod git;
 pub mod init;
 pub mod schema;
+pub mod search;
 pub mod store;
 pub mod terminal;
 pub mod test_ingest;

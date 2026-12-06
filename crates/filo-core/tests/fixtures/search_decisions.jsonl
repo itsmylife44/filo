@@ -1,0 +1,20 @@
+{"v":1,"id":"d01","ts":"2026-12-01T10:00:00Z","kind":"decision","source":"user","data":{"text":"use SQLite for the vector index","reason":"local-first single file zero runtime deps"}}
+{"v":1,"id":"d02","ts":"2026-12-01T10:01:00Z","kind":"decision","source":"user","data":{"text":"use Postgres for production billing data","reason":"transactions and relational integrity"}}
+{"v":1,"id":"d03","ts":"2026-12-01T10:02:00Z","kind":"discarded","source":"user","data":{"text":"scartato Redis per la cache","reason":"memoria insufficiente sulle macchine target"}}
+{"v":1,"id":"d04","ts":"2026-12-01T10:03:00Z","kind":"decision","source":"user","data":{"text":"use an in-process LRU cache for hot paths","reason":"no external service, bounded memory"}}
+{"v":1,"id":"d05","ts":"2026-12-01T10:04:00Z","kind":"decision","source":"user","data":{"text":"authenticate agents with local API tokens","reason":"no cloud account, tokens stay on machine"}}
+{"v":1,"id":"d06","ts":"2026-12-01T10:05:00Z","kind":"decision","source":"user","data":{"text":"store sessions as append-only JSONL","reason":"crash-safe, git-diffable, human-readable"}}
+{"v":1,"id":"d07","ts":"2026-12-01T10:06:00Z","kind":"decision","source":"user","data":{"text":"compact sessions with a small local model via Ollama","reason":"CPU-first, context stays local"}}
+{"v":1,"id":"d08","ts":"2026-12-01T10:07:00Z","kind":"decision","source":"user","data":{"text":"export handoff as prompt-ready markdown","reason":"works with agents without MCP"}}
+{"v":1,"id":"d09","ts":"2026-12-01T10:08:00Z","kind":"decision","source":"user","data":{"text":"use clap for the Rust CLI","reason":"derive macros, single binary"}}
+{"v":1,"id":"d10","ts":"2026-12-01T10:09:00Z","kind":"decision","source":"user","data":{"text":"install git hooks with marked blocks","reason":"idempotent, preserves existing user hooks"}}
+{"v":1,"id":"d11","ts":"2026-12-01T10:10:00Z","kind":"decision","source":"user","data":{"text":"filter terminal noise with heuristics","reason":"transient syntax errors are not blockers"}}
+{"v":1,"id":"d12","ts":"2026-12-01T10:11:00Z","kind":"decision","source":"user","data":{"text":"capture test reports from JUnit pytest Playwright","reason":"runner-agnostic ingestion"}}
+{"v":1,"id":"d13","ts":"2026-12-01T10:12:00Z","kind":"decision","source":"user","data":{"text":"detect flaky tests across runs in a session","reason":"fail then pass without code change"}}
+{"v":1,"id":"d14","ts":"2026-12-01T10:13:00Z","kind":"decision","source":"user","data":{"text":"keep the decision log append-only","reason":"prevent hallucination overwrite by agents"}}
+{"v":1,"id":"d15","ts":"2026-12-01T10:14:00Z","kind":"decision","source":"user","data":{"text":"license the schema MIT and the tool AGPL","reason":"maximize format adoption"}}
+{"v":1,"id":"d16","ts":"2026-12-01T10:15:00Z","kind":"decision","source":"user","data":{"text":"use a spool file for shell capture","reason":"fork overhead too high on Windows"}}
+{"v":1,"id":"d17","ts":"2026-12-01T10:16:00Z","kind":"decision","source":"user","data":{"text":"drain the spool before export and commit","reason":"no context lost at handoff time"}}
+{"v":1,"id":"d18","ts":"2026-12-01T10:17:00Z","kind":"decision","source":"user","data":{"text":"prune raw archives beyond retention window","reason":"keep the repo small, summaries persist"}}
+{"v":1,"id":"d19","ts":"2026-12-01T10:18:00Z","kind":"decision","source":"user","data":{"text":"embed text with feature hashing locally","reason":"offline search without a model server"}}
+{"v":1,"id":"d20","ts":"2026-12-01T10:19:00Z","kind":"decision","source":"user","data":{"text":"query vectors with sqlite-vec cosine KNN","reason":"local index, rebuildable, fast"}}
