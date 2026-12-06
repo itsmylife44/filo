@@ -166,7 +166,10 @@ function callTool(name, args) {
       return result;
     }
     case 'search_decisions': {
-      const limit = args.limit || 10;
+      const rawLimit = Number(args.limit);
+      const limit = Number.isFinite(rawLimit)
+        ? Math.min(100, Math.max(1, Math.trunc(rawLimit)))
+        : 10;
       const vector = vectorSearch(args.query, limit);
       if (vector) return { query: args.query, mode: 'vector', results: vector };
       return { query: args.query, mode: 'keyword', results: searchDecisions(args.query, limit) };

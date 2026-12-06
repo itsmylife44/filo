@@ -60,6 +60,12 @@ pub fn embed(text: &str) -> Vec<f32> {
 static VEC_INIT: Once = Once::new();
 
 fn register_vec() {
+    // SAFETY: `sqlite3_vec_init` is the sqlite-vec extension entry point and has the
+    // standard SQLite extension-init ABI `(db, errMsg, api) -> i32`. We erase its
+    // concrete fn-item type to a bare pointer and transmute to the fn-pointer type
+    // `sqlite3_auto_extension` expects; SQLite calls it with the real arguments, so
+    // the ABI matches. The pointer is a valid static function, and registration runs
+    // exactly once (Once) before any connection is opened.
     VEC_INIT.call_once(|| unsafe {
         rusqlite::ffi::sqlite3_auto_extension(Some(std::mem::transmute::<
             *const (),

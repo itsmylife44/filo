@@ -1,4 +1,4 @@
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 
 use anyhow::Result;
@@ -121,11 +121,19 @@ pub fn serve(store: &Store, port: u16) -> Result<()> {
     Ok(())
 }
 
+const MAX_HEADER_BYTES: u64 = 8192;
+
 fn handle_conn(store: &Store, stream: &mut TcpStream) -> Result<()> {
     stream.set_read_timeout(Some(std::time::Duration::from_secs(5)))?;
-    let mut reader = BufReader::new(stream.try_clone()?);
+    let mut reader = BufReader::new(stream.try_clone()?).take(MAX_HEADER_BYTES);
     let mut request_line = String::new();
     reader.read_line(&mut request_line)?;
+    if !request_line.ends_with('\n') {
+        stream.write_all(
+            b"HTTP/1.1 431 Request Header Fields Too Large\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        )?;
+        return Ok(());
+    }
     loop {
         let mut h = String::new();
         if reader.read_line(&mut h)? == 0 || h.trim().is_empty() {

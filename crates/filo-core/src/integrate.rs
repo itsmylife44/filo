@@ -28,7 +28,11 @@ pub fn integrate(store: &Store, agent: &str, write: bool) -> Result<IntegrateRep
                 "hooks": [{"type": "command", "command": "node .filo/agents/claude-capture.mjs"}]
             });
             if write {
-                fs::create_dir_all(wrapper.parent().unwrap())?;
+                fs::create_dir_all(
+                    wrapper
+                        .parent()
+                        .ok_or_else(|| anyhow::anyhow!("wrapper path has no parent"))?,
+                )?;
                 fs::write(&wrapper, CLAUDE_WRAPPER)?;
                 written.push(wrapper);
                 let mut v: Value = if settings.is_file() {
@@ -50,7 +54,11 @@ pub fn integrate(store: &Store, agent: &str, write: bool) -> Result<IntegrateRep
                     .ok_or_else(|| anyhow::anyhow!("existing PostToolUse key is not an array"))?;
                 arr.retain(|e| !e.to_string().contains("claude-capture.mjs"));
                 arr.push(hook_entry);
-                fs::create_dir_all(settings.parent().unwrap())?;
+                fs::create_dir_all(
+                    settings
+                        .parent()
+                        .ok_or_else(|| anyhow::anyhow!("settings path has no parent"))?,
+                )?;
                 fs::write(&settings, serde_json::to_string_pretty(&v)? + "\n")?;
                 written.push(settings);
                 notes.push("Claude Code: PostToolUse Bash hook captures commands; exit code is best-effort (tool_response may omit it).".to_string());
@@ -85,7 +93,11 @@ pub fn integrate(store: &Store, agent: &str, write: bool) -> Result<IntegrateRep
             );
             guard_overwrite(&target)?;
             if write {
-                fs::create_dir_all(target.parent().unwrap())?;
+                fs::create_dir_all(
+                    target
+                        .parent()
+                        .ok_or_else(|| anyhow::anyhow!("cursor rule path has no parent"))?,
+                )?;
                 fs::write(&target, content)?;
                 written.push(target);
             } else {

@@ -80,7 +80,7 @@ pub fn head_commit(root: &Path) -> Result<CommitData> {
     for line in name_status.lines() {
         let cols: Vec<&str> = line.split('\t').collect();
         if cols.len() >= 2 {
-            let path = cols.last().unwrap().to_string();
+            let path = cols[cols.len() - 1].to_string();
             statuses.insert(path, cols[0].chars().take(1).collect());
         }
     }

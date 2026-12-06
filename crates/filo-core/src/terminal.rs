@@ -186,8 +186,14 @@ pub fn run(store: Option<&Store>, argv: &[String]) -> Result<i32> {
             .spawn()?,
         Err(e) => return Err(e.into()),
     };
-    let stdout = child.stdout.take().expect("piped stdout");
-    let stderr = child.stderr.take().expect("piped stderr");
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| anyhow::anyhow!("child stdout was not piped"))?;
+    let stderr = child
+        .stderr
+        .take()
+        .ok_or_else(|| anyhow::anyhow!("child stderr was not piped"))?;
     let h_out = std::thread::spawn(move || pump(stdout, std::io::stdout()));
     let h_err = std::thread::spawn(move || pump(stderr, std::io::stderr()));
     let status = child.wait()?;
