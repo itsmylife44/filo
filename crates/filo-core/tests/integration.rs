@@ -552,3 +552,236 @@ fn index_auto_rebuilds_when_decisions_change() {
     let hits2 = filo_core::search::search(&conn2, "postgres billing", 5).unwrap();
     assert_eq!(hits2[0].text, "use Postgres for billing");
 }
+
+fn seed_agent_a(repo: &Path) -> Store {
+    init::init(repo, None, Some("agent A goal")).unwrap();
+    let store = Store::at(repo);
+    store
+        .append(&Event::new(
+            kinds::DECISION,
+            "user",
+            json!({"text": "use SQLite", "reason": "local-first"}),
+        ))
+        .unwrap();
+    store
+        .append(&Event::new(
+            kinds::DECISION,
+            "user",
+            json!({"text": "append-only ledger", "reason": "no hallucination overwrite"}),
+        ))
+        .unwrap();
+    store
+        .append(&Event::new(
+            kinds::BLOCKER,
+            "user",
+            json!({"text": "disk quota exceeded"}),
+        ))
+        .unwrap();
+    store
+        .append(&Event::new(kinds::TODO, "user", json!({"text": "wire CI"})))
+        .unwrap();
+    store
+}
+
+#[test]
+fn import_json_roundtrip_preserves_decisions_and_blockers() {
+    let a = temp_repo();
+    let sa = seed_agent_a(a.path());
+    let handoff = export::gather(&sa).unwrap();
+    let file = a.path().join("handoff.json");
+    fs::write(&file, serde_json::to_string_pretty(&handoff).unwrap()).unwrap();
+
+    let b = temp_repo();
+    init::init(b.path(), None, None).unwrap();
+    let sb = Store::at(b.path());
+    let report = filo_core::import::import(&sb, &file).unwrap();
+    assert!(report.imported >= 4);
+    let decisions = sb.decisions().unwrap();
+    assert_eq!(decisions.len(), 2);
+    assert!(decisions
+        .iter()
+        .any(|e| e.text() == "use SQLite" && e.reason().as_deref() == Some("local-first")));
+    let session = sb.session_events().unwrap();
+    assert!(session
+        .iter()
+        .any(|e| e.kind == kinds::BLOCKER && e.text() == "disk quota exceeded"));
+    assert!(session
+        .iter()
+        .any(|e| e.kind == kinds::TODO && e.text() == "wire CI"));
+}
+
+#[test]
+fn import_markdown_roundtrip_preserves_decisions_and_blockers() {
+    let a = temp_repo();
+    let sa = seed_agent_a(a.path());
+    let handoff = export::gather(&sa).unwrap();
+    let file = a.path().join("handoff.md");
+    fs::write(&file, export::render_markdown(&handoff, 100_000)).unwrap();
+
+    let b = temp_repo();
+    init::init(b.path(), None, None).unwrap();
+    let sb = Store::at(b.path());
+    filo_core::import::import(&sb, &file).unwrap();
+    let decisions = sb.decisions().unwrap();
+    assert_eq!(decisions.len(), 2);
+    assert!(decisions
+        .iter()
+        .any(|e| e.text() == "use SQLite" && e.reason().as_deref() == Some("local-first")));
+    let session = sb.session_events().unwrap();
+    assert!(session
+        .iter()
+        .any(|e| e.kind == kinds::BLOCKER && e.text() == "disk quota exceeded"));
+}
+
+#[test]
+fn import_skips_duplicates() {
+    let a = temp_repo();
+    let sa = seed_agent_a(a.path());
+    let handoff = export::gather(&sa).unwrap();
+    let file = a.path().join("handoff.json");
+    fs::write(&file, serde_json::to_string_pretty(&handoff).unwrap()).unwrap();
+
+    let b = temp_repo();
+    init::init(b.path(), None, None).unwrap();
+    let sb = Store::at(b.path());
+    let first = filo_core::import::import(&sb, &file).unwrap();
+    assert!(first.imported >= 4);
+    let second = filo_core::import::import(&sb, &file).unwrap();
+    assert_eq!(second.imported, 0);
+    assert!(second.skipped >= 4);
+}
+
+#[test]
+fn recurring_failure_linked_to_fix_commit() {
+    let repo = temp_repo();
+    init::init(repo.path(), None, None).unwrap();
+    let store = Store::at(repo.path());
+    let base = chrono::Utc::now();
+    for i in 0..3 {
+        let mut ev = Event::new(
+            kinds::COMMAND,
+            "terminal",
+            json!({"command": "cargo test", "exit_code": 101, "noise": false}),
+        );
+        ev.ts = base + chrono::Duration::seconds(i);
+        store.append(&ev).unwrap();
+    }
+    let mut commit = Event::new(
+        kinds::COMMIT,
+        "git",
+        json!({"hash": "fix1234", "short_hash": "fix1234", "message": "fix the test", "author": "dev", "branch": "main", "files": [], "insertions": 1, "deletions": 1}),
+    );
+    commit.ts = base + chrono::Duration::seconds(10);
+    store.append(&commit).unwrap();
+    for i in 0..3 {
+        let mut ev = Event::new(
+            kinds::COMMAND,
+            "terminal",
+            json!({"command": "npm build", "exit_code": 1, "noise": false}),
+        );
+        ev.ts = base + chrono::Duration::seconds(20 + i);
+        store.append(&ev).unwrap();
+    }
+    let h = export::gather(&store).unwrap();
+    assert_eq!(h.recurring_failures.len(), 2);
+    let fixed = h
+        .recurring_failures
+        .iter()
+        .find(|r| r.command == "cargo test")
+        .unwrap();
+    assert_eq!(fixed.count, 3);
+    assert_eq!(fixed.fix_commit.as_deref(), Some("fix1234"));
+    let open = h
+        .recurring_failures
+        .iter()
+        .find(|r| r.command == "npm build")
+        .unwrap();
+    assert_eq!(open.fix_commit, None);
+    let md = export::render_markdown(&h, 4000);
+    assert!(md.contains("## Recurring failures"));
+    assert!(md.contains("fixed by commit `fix1234`"));
+    assert!(md.contains("still failing"));
+}
+
+#[test]
+fn integrate_claude_code_merges_settings_idempotently() {
+    let repo = temp_repo();
+    init::init(repo.path(), None, None).unwrap();
+    let settings = repo.path().join(".claude").join("settings.json");
+    fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    fs::write(&settings, r#"{"permissions":{"allow":["Bash(ls:*)"]}}"#).unwrap();
+    let store = Store::at(repo.path());
+    filo_core::integrate::integrate(&store, "claude-code", true).unwrap();
+    let v: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&settings).unwrap()).unwrap();
+    assert!(v["permissions"]["allow"].is_array());
+    assert!(v["hooks"]["PostToolUse"][0]["hooks"][0]["command"]
+        .as_str()
+        .unwrap()
+        .contains("claude-capture.mjs"));
+    assert!(repo
+        .path()
+        .join(".filo")
+        .join("agents")
+        .join("claude-capture.mjs")
+        .is_file());
+    filo_core::integrate::integrate(&store, "claude-code", true).unwrap();
+    let v2: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&settings).unwrap()).unwrap();
+    assert_eq!(v2["hooks"]["PostToolUse"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn integrate_codex_guards_foreign_agents_md() {
+    let repo = temp_repo();
+    init::init(repo.path(), None, None).unwrap();
+    let store = Store::at(repo.path());
+    let target = repo.path().join("AGENTS.md");
+    fs::write(&target, "# hand written\n").unwrap();
+    assert!(filo_core::integrate::integrate(&store, "codex", true).is_err());
+    assert_eq!(fs::read_to_string(&target).unwrap(), "# hand written\n");
+    fs::remove_file(&target).unwrap();
+    filo_core::integrate::integrate(&store, "codex", true).unwrap();
+    let content = fs::read_to_string(&target).unwrap();
+    assert!(content.contains("Generated by Filo"));
+    assert!(content.contains("# AGENTS.md"));
+    filo_core::integrate::integrate(&store, "codex", true).unwrap();
+}
+
+#[test]
+fn integrate_cursor_and_aider_write_views() {
+    let repo = temp_repo();
+    init::init(repo.path(), None, None).unwrap();
+    let store = Store::at(repo.path());
+    filo_core::integrate::integrate(&store, "cursor", true).unwrap();
+    let mdc = fs::read_to_string(
+        repo.path()
+            .join(".cursor")
+            .join("rules")
+            .join("filo-context.mdc"),
+    )
+    .unwrap();
+    assert!(mdc.contains("alwaysApply: true"));
+    assert!(mdc.contains("Generated by Filo"));
+    filo_core::integrate::integrate(&store, "aider", true).unwrap();
+    let conv = fs::read_to_string(repo.path().join("CONVENTIONS.md")).unwrap();
+    assert!(conv.contains("Generated by Filo"));
+}
+
+#[test]
+fn diagnostic_event_captured() {
+    let repo = temp_repo();
+    init::init(repo.path(), None, None).unwrap();
+    let store = Store::at(repo.path());
+    store
+        .append(&Event::new(
+            kinds::DIAGNOSTIC,
+            "lsp",
+            json!({"file": "src/main.rs", "line": 10, "severity": "error", "message": "mismatched types", "tool": "rust-analyzer"}),
+        ))
+        .unwrap();
+    let events = store.session_events().unwrap();
+    assert!(events
+        .iter()
+        .any(|e| e.kind == kinds::DIAGNOSTIC && e.data["file"] == "src/main.rs"));
+}

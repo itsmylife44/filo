@@ -7,7 +7,7 @@ use clap::{Parser, Subcommand};
 use serde_json::json;
 
 use filo_core::schema::{kinds, Event};
-use filo_core::{capture, export, init, search, terminal, test_ingest, Store};
+use filo_core::{capture, export, import, init, integrate, search, terminal, test_ingest, Store};
 
 #[derive(Parser)]
 #[command(
@@ -48,7 +48,7 @@ enum Cmd {
     },
     /// Generate a prompt-ready context package
     Export {
-        #[arg(long, default_value = "markdown", value_parser = ["markdown", "json"])]
+        #[arg(long, default_value = "markdown", value_parser = ["markdown", "json", "agents-md"])]
         format: String,
         #[arg(long)]
         budget: Option<usize>,
@@ -77,6 +77,15 @@ enum Cmd {
         #[arg(long)]
         rebuild: bool,
     },
+    /// Import context from another agent/session (Filo JSON or markdown handoff)
+    Import { file: PathBuf },
+    /// Generate agent integration artifacts (dry-run by default; --write to apply)
+    Integrate {
+        #[arg(value_parser = ["claude-code", "codex", "cursor", "aider"])]
+        agent: String,
+        #[arg(long)]
+        write: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -104,6 +113,18 @@ enum CaptureCmd {
     Drain,
     Tests {
         file: PathBuf,
+    },
+    Diagnostic {
+        #[arg(long)]
+        file: String,
+        #[arg(long)]
+        line: Option<u32>,
+        #[arg(long, default_value = "error", value_parser = ["error", "warning", "info", "hint"])]
+        severity: String,
+        #[arg(long)]
+        message: String,
+        #[arg(long)]
+        tool: Option<String>,
     },
 }
 
@@ -186,6 +207,24 @@ fn run(cli: Cli) -> Result<()> {
                 )
                 .map(|_| ()),
                 CaptureCmd::Drain => terminal::drain_spool(&store).map(|_| ()),
+                CaptureCmd::Diagnostic {
+                    file,
+                    line,
+                    severity,
+                    message,
+                    tool,
+                } => {
+                    let mut data = json!({"file": file, "severity": severity, "message": message});
+                    if let Some(l) = line {
+                        data["line"] = json!(l);
+                    }
+                    if let Some(t) = tool {
+                        data["tool"] = json!(t);
+                    }
+                    store
+                        .append(&Event::new(kinds::DIAGNOSTIC, "lsp", data))
+                        .map(|_| ())
+                }
                 CaptureCmd::Tests { file } => test_ingest::ingest(&store, &file).map(|ev| {
                     let d = &ev.data;
                     println!(
@@ -328,6 +367,24 @@ fn run(cli: Cli) -> Result<()> {
                 }
             }
         }
+        Cmd::Import { file } => {
+            let store = Store::find(&cwd)?;
+            let report = import::import(&store, &file)?;
+            println!(
+                "filo: imported {} entries ({} duplicates skipped)",
+                report.imported, report.skipped
+            );
+        }
+        Cmd::Integrate { agent, write } => {
+            let store = Store::find(&cwd)?;
+            let report = integrate::integrate(&store, &agent, write)?;
+            for path in &report.written {
+                println!("filo: wrote {}", path.display());
+            }
+            for note in &report.notes {
+                println!("filo: {note}");
+            }
+        }
     }
     Ok(())
 }
@@ -346,6 +403,7 @@ fn emit_handoff(
     let content = match format {
         "markdown" => export::render_markdown(&handoff, budget),
         "json" => serde_json::to_string_pretty(&handoff)?,
+        "agents-md" => export::render_agents_md(&handoff, budget),
         other => bail!("unknown format: {other}"),
     };
     match out {

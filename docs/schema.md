@@ -23,7 +23,7 @@ Machine-readable contract: `schema/filo.schema.json` (MIT).
 | `id`     | string | ✓        | UUID v4 |
 | `ts`     | string | ✓        | RFC 3339 UTC |
 | `kind`   | string | ✓        | open string, see below |
-| `source` | string | ✓        | `git`, `terminal`, `tests`, `lsp`, `user`, `filo`, or agent name |
+| `source` | string | ✓        | `git`, `terminal`, `tests`, `lsp`, `user`, `filo`, `import`, or an agent name |
 | `data`   | object | ✓        | kind-specific payload |
 
 ## Kinds and payloads
@@ -40,7 +40,7 @@ Machine-readable contract: `schema/filo.schema.json` (MIT).
 | `blocker`       | `text`                                                       | user      | M0 ✓   |
 | `command`       | `command`, `exit_code`, `cwd?`, `duration_ms?`, `stdout?`, `stderr?`, `noise?` | terminal | M1 ✓ |
 | `test_result`   | `runner`, `total`, `passed`, `failed`, `skipped?`, `duration_ms?`, `flaky?`, `flaky_tests?[]`, `failures[]?` | tests | M2 ✓ |
-| `diagnostic`    | `file`, `severity`, `message`, `line?`, `tool?`              | lsp       | M5     |
+| `diagnostic`    | `file`, `severity`, `message`, `line?`, `tool?`              | lsp       | M5 ✓ (single-event capture; real-time bridge deferred) |
 
 `files[]` entries: `{path, status (A/M/D/R/...), insertions, deletions}`.
 

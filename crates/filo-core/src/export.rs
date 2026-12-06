@@ -46,6 +46,15 @@ pub struct TestRunEntry {
     pub failure_names: Vec<String>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct RecurringFailure {
+    pub command: String,
+    pub exit_code: i32,
+    pub count: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fix_commit: Option<String>,
+}
+
 #[derive(Debug, Serialize)]
 pub struct Handoff {
     pub schema_version: u32,
@@ -62,6 +71,7 @@ pub struct Handoff {
     pub blockers: Vec<Entry>,
     pub failed_commands: Vec<CommandEntry>,
     pub test_runs: Vec<TestRunEntry>,
+    pub recurring_failures: Vec<RecurringFailure>,
     pub notes: Vec<Entry>,
 }
 
@@ -180,6 +190,52 @@ pub fn gather(store: &Store) -> Result<Handoff> {
     }
     let test_runs: Vec<TestRunEntry> = latest_runs.into_values().collect();
 
+    let mut fail_stats: std::collections::BTreeMap<String, (i32, usize, DateTime<Utc>)> =
+        std::collections::BTreeMap::new();
+    let mut commit_timeline: Vec<(DateTime<Utc>, String)> = Vec::new();
+    for e in &events {
+        if e.kind == kinds::COMMAND
+            && e.data.get("noise").and_then(|v| v.as_bool()) != Some(true)
+            && e.data
+                .get("exit_code")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0)
+                != 0
+        {
+            let cmd = e
+                .data
+                .get("command")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let exit = e
+                .data
+                .get("exit_code")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0) as i32;
+            let entry = fail_stats.entry(cmd).or_insert((exit, 0, e.ts));
+            entry.1 += 1;
+            entry.2 = e.ts;
+        } else if e.kind == kinds::COMMIT {
+            if let Some(h) = e.data.get("short_hash").and_then(|v| v.as_str()) {
+                commit_timeline.push((e.ts, h.to_string()));
+            }
+        }
+    }
+    let recurring_failures: Vec<RecurringFailure> = fail_stats
+        .into_iter()
+        .filter(|(_, (_, count, _))| *count >= 3)
+        .map(|(command, (exit_code, count, last))| RecurringFailure {
+            command,
+            exit_code,
+            count,
+            fix_commit: commit_timeline
+                .iter()
+                .find(|(ts, _)| *ts > last)
+                .map(|(_, h)| h.clone()),
+        })
+        .collect();
+
     Ok(Handoff {
         schema_version: SCHEMA_VERSION,
         generated_at: Utc::now(),
@@ -195,6 +251,7 @@ pub fn gather(store: &Store) -> Result<Handoff> {
         blockers: dedup(collect(kinds::BLOCKER, &events, usize::MAX)),
         failed_commands,
         test_runs,
+        recurring_failures,
         notes: collect(kinds::NOTE, &events, 5),
     })
 }
@@ -242,8 +299,69 @@ fn entry_line(e: &Entry) -> String {
     }
 }
 
-pub fn render_markdown(h: &Handoff, budget: usize) -> String {
-    let mut sections: Vec<Section> = vec![
+fn command_line(c: &CommandEntry) -> String {
+    match &c.detail {
+        Some(d) => format!(
+            "`{}` exit {} — {} ({})",
+            c.command,
+            c.exit_code,
+            d,
+            c.ts.format("%Y-%m-%d")
+        ),
+        None => format!(
+            "`{}` exit {} ({})",
+            c.command,
+            c.exit_code,
+            c.ts.format("%Y-%m-%d")
+        ),
+    }
+}
+
+fn test_run_line(r: &TestRunEntry) -> String {
+    let mut names = String::new();
+    if !r.failure_names.is_empty() {
+        let shown: Vec<&str> = r.failure_names.iter().take(3).map(|s| s.as_str()).collect();
+        names = format!(" — {}", shown.join(", "));
+        if r.failure_names.len() > 3 {
+            names.push_str(&format!(" +{} more", r.failure_names.len() - 3));
+        }
+    }
+    format!(
+        "{}: {} failed / {} total{}{}",
+        r.runner,
+        r.failed,
+        r.total,
+        if r.flaky { " (flaky)" } else { "" },
+        names
+    )
+}
+
+fn commit_line(c: &CommitData) -> String {
+    format!(
+        "`{}` {} ({} files, +{}/-{})",
+        c.short_hash,
+        c.message.lines().next().unwrap_or(""),
+        c.files.len(),
+        c.insertions,
+        c.deletions
+    )
+}
+
+fn recurring_line(r: &RecurringFailure) -> String {
+    match &r.fix_commit {
+        Some(h) => format!(
+            "`{}` exit {} ×{} — fixed by commit `{}`",
+            r.command, r.exit_code, r.count, h
+        ),
+        None => format!(
+            "`{}` exit {} ×{} — still failing",
+            r.command, r.exit_code, r.count
+        ),
+    }
+}
+
+fn build_sections(h: &Handoff) -> Vec<Section> {
+    vec![
         Section {
             title: "Blockers",
             priority: 1,
@@ -263,57 +381,24 @@ pub fn render_markdown(h: &Handoff, budget: usize) -> String {
             dropped: 0,
         },
         Section {
+            title: "Recurring failures",
+            priority: 2,
+            min: 1,
+            items: h.recurring_failures.iter().map(recurring_line).collect(),
+            dropped: 0,
+        },
+        Section {
             title: "Failed commands",
             priority: 2,
             min: 1,
-            items: h
-                .failed_commands
-                .iter()
-                .map(|c| match &c.detail {
-                    Some(d) => format!(
-                        "`{}` exit {} — {} ({})",
-                        c.command,
-                        c.exit_code,
-                        d,
-                        c.ts.format("%Y-%m-%d")
-                    ),
-                    None => format!(
-                        "`{}` exit {} ({})",
-                        c.command,
-                        c.exit_code,
-                        c.ts.format("%Y-%m-%d")
-                    ),
-                })
-                .collect(),
+            items: h.failed_commands.iter().map(command_line).collect(),
             dropped: 0,
         },
         Section {
             title: "Test results",
             priority: 2,
             min: 1,
-            items: h
-                .test_runs
-                .iter()
-                .map(|r| {
-                    let mut names = String::new();
-                    if !r.failure_names.is_empty() {
-                        let shown: Vec<&str> =
-                            r.failure_names.iter().take(3).map(|s| s.as_str()).collect();
-                        names = format!(" — {}", shown.join(", "));
-                        if r.failure_names.len() > 3 {
-                            names.push_str(&format!(" +{} more", r.failure_names.len() - 3));
-                        }
-                    }
-                    format!(
-                        "{}: {} failed / {} total{}{}",
-                        r.runner,
-                        r.failed,
-                        r.total,
-                        if r.flaky { " (flaky)" } else { "" },
-                        names
-                    )
-                })
-                .collect(),
+            items: h.test_runs.iter().map(test_run_line).collect(),
             dropped: 0,
         },
         Section {
@@ -334,20 +419,7 @@ pub fn render_markdown(h: &Handoff, budget: usize) -> String {
             title: "Recent commits",
             priority: 5,
             min: 1,
-            items: h
-                .commits
-                .iter()
-                .map(|c| {
-                    format!(
-                        "`{}` {} ({} files, +{}/-{})",
-                        c.short_hash,
-                        c.message.lines().next().unwrap_or(""),
-                        c.files.len(),
-                        c.insertions,
-                        c.deletions
-                    )
-                })
-                .collect(),
+            items: h.commits.iter().map(commit_line).collect(),
             dropped: 0,
         },
         Section {
@@ -364,8 +436,61 @@ pub fn render_markdown(h: &Handoff, budget: usize) -> String {
             items: h.notes.iter().map(entry_line).collect(),
             dropped: 0,
         },
-    ];
+    ]
+}
 
+fn body_of(sections: &[Section]) -> String {
+    let mut s = String::new();
+    for sec in sections {
+        if sec.items.is_empty() && sec.dropped == 0 {
+            continue;
+        }
+        s.push_str(&format!("\n## {}\n", sec.title));
+        for item in &sec.items {
+            s.push_str(&format!("- {}\n", item));
+        }
+        if sec.dropped > 0 {
+            s.push_str(&format!(
+                "- … +{} more (see `.filo/` archives)\n",
+                sec.dropped
+            ));
+        }
+    }
+    s
+}
+
+fn trim_to_budget(header: &str, sections: &mut Vec<Section>, budget: usize) -> String {
+    let mut out = format!("{header}{}", body_of(sections));
+    while estimate_tokens(&out) > budget {
+        let candidate = sections
+            .iter_mut()
+            .filter(|s| s.items.len() > s.min)
+            .max_by_key(|s| s.priority);
+        match candidate {
+            Some(sec) => {
+                sec.items.pop();
+                sec.dropped += 1;
+            }
+            None => break,
+        }
+        out = format!("{header}{}", body_of(sections));
+    }
+    out
+}
+
+fn hard_cut(out: String, budget: usize) -> String {
+    if estimate_tokens(&out) > budget {
+        let max_chars = budget.saturating_mul(4).saturating_sub(20);
+        let mut cut: String = out.chars().take(max_chars).collect();
+        cut.push_str("\n…(budget cut)\n");
+        cut
+    } else {
+        out
+    }
+}
+
+pub fn render_markdown(h: &Handoff, budget: usize) -> String {
+    let mut sections = build_sections(h);
     let header = |tokens: usize| -> String {
         format!(
             "# Filo handoff — {}\n> Generated {} · schema v{} · {} archived session(s) · ~{} tokens\n\n## Goal\n{}\n\n## Stack\n{}\n",
@@ -386,49 +511,32 @@ pub fn render_markdown(h: &Handoff, budget: usize) -> String {
             }
         )
     };
-    let body = |sections: &[Section]| -> String {
-        let mut s = String::new();
-        for sec in sections {
-            if sec.items.is_empty() && sec.dropped == 0 {
-                continue;
-            }
-            s.push_str(&format!("\n## {}\n", sec.title));
-            for item in &sec.items {
-                s.push_str(&format!("- {}\n", item));
-            }
-            if sec.dropped > 0 {
-                s.push_str(&format!(
-                    "- … +{} more (see `.filo/` archives)\n",
-                    sec.dropped
-                ));
-            }
-        }
-        s
-    };
-
-    let mut out = format!("{}{}", header(0), body(&sections));
-    while estimate_tokens(&out) > budget {
-        let candidate = sections
-            .iter_mut()
-            .filter(|s| s.items.len() > s.min)
-            .max_by_key(|s| s.priority);
-        match candidate {
-            Some(sec) => {
-                sec.items.pop();
-                sec.dropped += 1;
-            }
-            None => break,
-        }
-        out = format!("{}{}", header(0), body(&sections));
-    }
+    let out = trim_to_budget(&header(0), &mut sections, budget);
     let tokens = estimate_tokens(&out);
-    out = format!("{}{}", header(tokens), body(&sections));
-    if estimate_tokens(&out) > budget {
-        let max_chars = budget.saturating_mul(4).saturating_sub(20);
-        out = out.chars().take(max_chars).collect::<String>();
-        out.push_str("\n…(budget cut)\n");
-    }
-    out
+    let out = format!("{}{}", header(tokens), body_of(&sections));
+    hard_cut(out, budget)
+}
+
+pub fn render_agents_md(h: &Handoff, budget: usize) -> String {
+    let mut sections = build_sections(h);
+    let header = format!(
+        "# AGENTS.md — {}\n> Generated by Filo {} · schema v{} · regenerate with `filo export --format agents-md`\n\n## Project overview\n{}\n\n## Stack\n{}\n",
+        h.project,
+        h.generated_at.format("%Y-%m-%d %H:%M UTC"),
+        h.schema_version,
+        if h.goal.is_empty() {
+            "(goal not set — run `filo goal \"...\"`)"
+        } else {
+            h.goal.as_str()
+        },
+        if h.stack.is_empty() {
+            "(undetected)".to_string()
+        } else {
+            h.stack.join(", ")
+        }
+    );
+    let out = trim_to_budget(&header, &mut sections, budget);
+    hard_cut(out, budget)
 }
 
 #[cfg(test)]
@@ -473,6 +581,7 @@ mod tests {
             blockers: (0..3).map(entry).collect(),
             failed_commands: vec![],
             test_runs: vec![],
+            recurring_failures: vec![],
             notes: (0..5).map(entry).collect(),
         }
     }
@@ -505,6 +614,8 @@ mod tests {
                 "budget {budget} exceeded: {}",
                 estimate_tokens(&out)
             );
+            let agents = render_agents_md(&h, budget);
+            assert!(estimate_tokens(&agents) <= budget);
         }
     }
 
@@ -532,5 +643,37 @@ mod tests {
         assert!(out.contains("## Failed commands"));
         assert!(out.contains("`cargo test` exit 101"));
         assert!(out.contains("test result: FAILED"));
+    }
+
+    #[test]
+    fn recurring_failures_rendered_with_fix() {
+        let mut h = sample();
+        h.recurring_failures = vec![
+            RecurringFailure {
+                command: "cargo test".to_string(),
+                exit_code: 101,
+                count: 3,
+                fix_commit: Some("abc1234".to_string()),
+            },
+            RecurringFailure {
+                command: "npm build".to_string(),
+                exit_code: 1,
+                count: 4,
+                fix_commit: None,
+            },
+        ];
+        let out = render_markdown(&h, 100_000);
+        assert!(out.contains("## Recurring failures"));
+        assert!(out.contains("×3 — fixed by commit `abc1234`"));
+        assert!(out.contains("×4 — still failing"));
+    }
+
+    #[test]
+    fn agents_md_view_rendered() {
+        let out = render_agents_md(&sample(), 100_000);
+        assert!(out.contains("# AGENTS.md — demo"));
+        assert!(out.contains("Generated by Filo"));
+        assert!(out.contains("## Project overview"));
+        assert!(out.contains("## Decisions"));
     }
 }

@@ -9,13 +9,14 @@ your repo, portable to any AI agent.
 Switch from Claude Code to Codex to Cursor mid-task without explaining the
 project from zero. No cloud, no account, no telemetry.
 
-**Status: M0–M4 (MVP complete).** Automatic git capture, terminal capture
-(bash/zsh/fish/PowerShell wrappers + `filo run`), test-runner ingestion
-(JUnit XML, pytest JSON, Playwright JSON with flaky detection),
-commit-triggered compaction (Ollama with deterministic fallback), offline
-semantic search (`filo search`, sqlite-vec), explicit decision logging,
-budgeted prompt-ready export, and a base MCP server all work today.
-See `docs/roadmap.md` for what's next.
+**Status: M0–M5.** Automatic git capture, terminal capture (bash/zsh/fish/
+PowerShell wrappers + `filo run`), test-runner ingestion (JUnit XML, pytest
+JSON, Playwright JSON with flaky detection), commit-triggered compaction
+(Ollama with deterministic fallback), offline semantic search (`filo search`,
+sqlite-vec), import + agent integrations (Claude Code, Codex, Cursor, Aider),
+recurring-failure detection, explicit decision logging, budgeted prompt-ready
+export, and a base MCP server all work today.
+See `docs/roadmap.md` for what's next (M6: team sync, monorepo, local UI).
 
 ## Quickstart
 
@@ -47,10 +48,13 @@ filo export --budget 2000  # tighter token budget
 | `filo status` | Show captured context |
 | `filo run -- <cmd> [args...]` | Run a command, stream output live, capture it (exit code + truncated output) |
 | `filo handoff [--budget N] [--out FILE]` | Prompt-ready markdown package |
-| `filo export --format markdown\|json [--budget N] [--out FILE]` | Same, with JSON for structured import |
+| `filo export --format markdown\|json\|agents-md [--budget N] [--out FILE]` | Handoff, structured JSON, or AGENTS.md-compatible view |
 | `filo capture commit` / `branch` / `command` / `drain` | Called by hooks and shell wrappers; safe no-op when uninitialized |
 | `filo capture tests <file>` | Ingest a JUnit XML / pytest JSON / Playwright JSON report, with flaky detection |
 | `filo search <query> [--limit N] [--format text\|json] [--rebuild]` | Vector search over the decision log, fully offline |
+| `filo import <file>` | Absorb a Filo JSON/markdown handoff from another agent (dedup, append-only) |
+| `filo integrate <claude-code\|codex\|cursor\|aider> [--write]` | Generate agent integration artifacts (dry-run by default) |
+| `filo capture diagnostic --file F --message M [--line N] [--severity S] [--tool T]` | Record an LSP/editor diagnostic |
 
 ## Terminal capture
 
@@ -75,6 +79,10 @@ Noise filter: successful navigation/inspection commands (`ls`, `cd`,
 failures are recorded with exit code, except transient ones (command-not-found,
 Ctrl-C, syntax errors) which are flagged `noise: true` and kept out of the
 handoff. For output capture, run the command through `filo run -- <cmd>`.
+
+Failures that recur ≥3 times surface in the handoff under **Recurring
+failures**, linked to the first commit after the last occurrence (heuristic
+fix link) — or marked "still failing" when no fix commit exists yet.
 
 ## Test runner capture
 
@@ -116,6 +124,23 @@ recall that works on any machine with zero setup. The index lives in
 Neural embeddings (e.g. via Ollama) are a possible future upgrade; the local
 path never needs them. The MCP `search_decisions` tool uses the same vector
 recall, with keyword fallback when the `filo` binary is unavailable.
+
+## Import & agent integrations
+
+```sh
+filo export --format json --out handoff.json   # agent A
+filo import handoff.json                       # agent B: decisions, blockers, todos
+filo integrate codex --write                   # AGENTS.md (Codex reads it natively)
+filo integrate claude-code --write             # .claude/settings.json Bash hook
+filo integrate cursor --write                  # .cursor/rules/filo-context.mdc
+filo integrate aider --write                   # CONVENTIONS.md (aider --read)
+```
+
+Import accepts Filo JSON handoffs, markdown handoffs, and event JSONL; it
+appends with dedup and never rewrites existing entries. `filo integrate` is a
+dry-run by default and refuses to overwrite files it didn't generate (your
+hand-written AGENTS.md is safe). LSP/editor bridges can record diagnostics
+with `filo capture diagnostic`; a real-time LSP bridge is future work.
 
 ## MCP server (optional)
 

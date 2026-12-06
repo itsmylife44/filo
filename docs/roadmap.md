@@ -89,16 +89,27 @@ embeddings remain a future upgrade.
   Italian queries) and MCP `mode: "vector"` verified. ✓
 - Index auto-rebuilds when the decision log changes (integration test). ✓
 
-## M5 — Import + agent integrations + failure patterns
+## M5 — Import + agent integrations + failure patterns ✓ (done 2026-12-06)
 
-Scope: `filo import <file>` (markdown/JSON handoff from another agent),
-Claude Code hooks / Codex / Cursor / Aider adapters, AGENTS.md-compatible
-export view, recurring-failure detection ("this error occurred 3 times; last
-fixed by commit abc123"), LSP/diagnostic capture.
+Scope: `filo import` (Filo JSON handoff, markdown handoff, event JSONL; dedup,
+append-only), agent adapters via `filo integrate <claude-code|codex|cursor|
+aider> [--write]` (dry-run default; generated artifacts; never overwrites
+foreign files), AGENTS.md-compatible export (`--format agents-md`),
+recurring-failure detection (≥3 occurrences → linked to the first commit
+after the last failure), single-diagnostic capture (`filo capture diagnostic`)
+for LSP/editor bridges. Real-time LSP bridge and batch diagnostic ingestion:
+deferred.
 
-**Verify:** a handoff exported from agent A and imported into agent B loses
-zero decisions/blockers (round-trip test); a repeated error is linked to its
-fix commit.
+**Verify (executed):**
+- export→import round-trip loses zero decisions/blockers, JSON and markdown
+  (integration tests + live two-repo demo: 2 entries imported, re-import
+  0 new / 2 duplicates skipped). ✓
+- Repeated error linked to its fix commit: ×3 failures → "fixed by commit
+  `5649dda`" in the live handoff after a real commit; "still failing" when no
+  fix exists (integration test). ✓
+- Adapters: Claude settings merge is idempotent and preserves foreign keys;
+  Codex guard refuses non-Filo AGENTS.md; Cursor/Aider views generated
+  (tests + live). ✓
 
 ## M6 — Team sync, monorepo, local UI
 

@@ -47,10 +47,12 @@ filo/
                                                           │
                     ┌─────────────────────────────────────┤
                     ▼                                     ▼
-        filo export / handoff                    MCP server (stdio)
+        filo export / handoff / agents-md        MCP server (stdio)
         markdown (token budget) / JSON           get_session, search_decisions,
         → paste into ANY agent                   get_blockers, get_failed_approaches,
-                                                 get_next_actions
+        filo import ◄─ handoffs from agents      get_next_actions
+        filo integrate → agent artifacts
+        (AGENTS.md, .claude, .cursor, CONVENTIONS.md)
 ```
 
 ## Invariants (non-negotiable principles, enforced in code)
@@ -69,6 +71,7 @@ filo/
 5. **Append-only** — `Store::append` is the only write path for events.
    Decision events are mirrored to `decisions/decisions.jsonl` and
    `ledger.md`, both opened append-only. No API rewrites or deletes them.
+   Import appends with dedup; it never rewrites existing entries.
    This prevents hallucination-overwrite: an agent can add history, never
    rewrite it.
 
