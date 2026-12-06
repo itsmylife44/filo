@@ -1,4 +1,5 @@
 pub mod capture;
+pub mod compaction;
 pub mod export;
 pub mod git;
 pub mod init;

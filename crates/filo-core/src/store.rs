@@ -151,11 +151,12 @@ impl Store {
         Ok(out)
     }
 
-    pub fn archive_session(&self, label: &str) -> Result<()> {
+    pub fn archive_session(&self, label: &str) -> Result<Vec<Event>> {
         let cur = self.session_path();
         if !cur.is_file() {
-            return Ok(());
+            return Ok(Vec::new());
         }
+        let events = read_jsonl(&cur)?;
         let stamp = Utc::now().format("%Y%m%dT%H%M%S%3f");
         let dest = self.archive_dir().join(format!("{stamp}-{label}.jsonl"));
         fs::rename(&cur, dest)?;
@@ -164,7 +165,7 @@ impl Store {
             "filo",
             json!({"reason": "post-commit", "after": label}),
         ))?;
-        Ok(())
+        Ok(events)
     }
 }
 

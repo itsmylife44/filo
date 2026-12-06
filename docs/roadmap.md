@@ -52,15 +52,25 @@ honored); latest run per runner in the handoff's Test results section.
 - Failures appear in the handoff under a dedicated **Test results**
   section. ✓
 
-## M3 — Commit-triggered compaction
+## M3 — Commit-triggered compaction ✓ (done 2026-12-06)
 
-Scope: Ollama summarizer (default `qwen3:0.6b`, CPU-first) compresses the
-archived session into 3 bullets appended to the ledger; raw output pruned per
-retention policy; deterministic mechanical fallback when Ollama is absent.
+Scope: Ollama summarizer (default `qwen3:0.6b`, CPU-first, loopback-only,
+5 s timeout) compresses the archived session into ≤3 bullets (≤120 chars)
+appended to the ledger's Session summaries; raw archives pruned beyond the
+12-session retention window; deterministic mechanical fallback when Ollama
+is absent or unreachable.
 
-**Verify:** 100 simulated sessions → decision log ≤ 50 KB; handoff stays
-≤ 4000 tokens without losing decisions/blockers; with Ollama stopped, capture
-and export still work (fallback path tested).
+**Verify (executed):**
+- 100 simulated sessions → ledger ≤ 50 KB, archives ≤ 12, all 10 decisions
+  persist (integration test). ✓
+- Handoff ≤ 4000 tokens with newest decision and blocker present after the
+  100-session simulation. ✓
+- With Ollama stopped: capture and export work, mechanical fallback used
+  (unit + integration tests with unreachable server, plus live commit demo
+  on a machine without Ollama). ✓
+- Note: real Ollama summarization could not be exercised on this machine
+  (no Ollama installed); the loopback guard, timeout, and fallback paths are
+  tested. Non-loopback URLs are rejected by construction.
 
 ## M4 — Local semantic search
 

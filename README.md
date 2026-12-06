@@ -9,11 +9,12 @@ your repo, portable to any AI agent.
 Switch from Claude Code to Codex to Cursor mid-task without explaining the
 project from zero. No cloud, no account, no telemetry.
 
-**Status: M0 + M1 + M2.** Automatic git capture, terminal capture (bash/zsh/
-fish/PowerShell wrappers + `filo run`), test-runner ingestion (JUnit XML,
-pytest JSON, Playwright JSON with flaky detection), explicit decision logging,
-budgeted prompt-ready export, and a base MCP server work today. Local
-compaction and semantic search are next (see `docs/roadmap.md`).
+**Status: M0–M3.** Automatic git capture, terminal capture (bash/zsh/fish/
+PowerShell wrappers + `filo run`), test-runner ingestion (JUnit XML, pytest
+JSON, Playwright JSON with flaky detection), commit-triggered compaction
+(Ollama with deterministic fallback), explicit decision logging, budgeted
+prompt-ready export, and a base MCP server work today. Semantic search is
+next (see `docs/roadmap.md`).
 
 ## Quickstart
 
@@ -87,6 +88,16 @@ Flaky detection: a test that failed in a previous run of the same session
 (no intervening commit) and passes now is flagged `flaky: true` with the test
 names in `flaky_tests`; Playwright's own `stats.flaky` is honored too. The
 handoff shows the latest run per runner under **Test results**.
+
+## Compaction
+
+Every commit compresses the archived session into ≤3 bullets appended to
+`.filo/decisions/ledger.md` (Session summaries). The summarizer tries a local
+Ollama model (default `qwen3:0.6b`, loopback-only, 5 s timeout) and falls back
+to a deterministic mechanical summary when Ollama is absent — capture never
+depends on a model. Raw archives are pruned beyond the last 12 sessions;
+decisions persist forever. Configure in `.filo/filo.json` under `compaction`
+(`provider`: `ollama` or `none`, `model`, `url`).
 
 ## MCP server (optional)
 

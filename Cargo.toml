@@ -16,6 +16,7 @@ anyhow = "1"
 uuid = { version = "1", features = ["v4"] }
 clap = { version = "4", features = ["derive"] }
 quick-xml = "0.37"
+ureq = { version = "2", default-features = false, features = ["json"] }
 
 [profile.release]
 lto = true

@@ -1,6 +1,7 @@
 use anyhow::Result;
 use serde_json::json;
 
+use crate::compaction;
 use crate::git;
 use crate::schema::{kinds, Event};
 use crate::store::Store;
@@ -9,7 +10,10 @@ pub fn commit(store: &Store) -> Result<Event> {
     let data = git::head_commit(&store.repo_root)?;
     let ev = Event::new(kinds::COMMIT, "git", serde_json::to_value(&data)?);
     store.append(&ev)?;
-    store.archive_session(&data.short_hash)?;
+    let archived = store.archive_session(&data.short_hash)?;
+    if let Err(e) = compaction::compact_session(store, &archived, &data.short_hash) {
+        eprintln!("filo: compaction skipped: {e:#}");
+    }
     Ok(ev)
 }
 

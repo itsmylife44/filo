@@ -37,8 +37,8 @@ filo/
                           commit triggers archive_session │
                                                           ▼
                               .filo/session/archive/*.jsonl
-                              (M3: Ollama summarizes → 3 bullets → ledger,
-                               raw output pruned; deterministic fallback)
+                              (Ollama summarizes → ≤3 bullets → ledger,
+                               raw archives pruned; deterministic fallback)
                                                           │
  explicit decisions / discarded approaches ───────────────┤
                                                           ▼
@@ -102,5 +102,8 @@ filo/
 - On commit: the commit event is appended, then the whole session is renamed
   to `session/archive/<UTCstamp>-<shorthash>.jsonl` and a fresh `session_start`
   begins. Export reads the current session plus the last 12 archives.
-- M3 inserts the summarizer between archive and prune; the ledger stays
-  ≤ 50 KB after 100 sessions by construction (3 bullets per session).
+- On commit the archived session is summarized (Ollama if reachable on
+  loopback, deterministic mechanical fallback otherwise) into ≤3 bullets
+  appended to the ledger's Session summaries section; raw archives are pruned
+  beyond the 12-session retention window. The ledger stays ≤ 50 KB after 100
+  sessions (verified by simulation).

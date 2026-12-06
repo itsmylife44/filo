@@ -377,3 +377,93 @@ fn test_results_appear_in_handoff() {
     assert!(md.contains("pytest: 1 failed / 3 total"));
     assert!(md.contains("test_math.py::test_div"));
 }
+
+#[test]
+fn commit_triggers_compaction_with_mechanical_fallback() {
+    let repo = temp_repo();
+    init::init(repo.path(), None, None).unwrap();
+    fs::remove_file(git_hooks_dir(repo.path()).join("post-commit")).unwrap();
+    let store = Store::at(repo.path());
+    let mut m = store.manifest().unwrap();
+    m.compaction.provider = "ollama".to_string();
+    m.compaction.url = "http://127.0.0.1:9".to_string();
+    store.write_manifest(&m).unwrap();
+    store
+        .append(&Event::new(
+            kinds::NOTE,
+            "user",
+            json!({"text": "tried approach A"}),
+        ))
+        .unwrap();
+    fs::write(repo.path().join("hello.txt"), "hello\ncompaction\n").unwrap();
+    git(repo.path(), &["add", "hello.txt"]);
+    git(repo.path(), &["commit", "-m", "compaction trigger"]);
+    capture::commit(&store).unwrap();
+    let ledger = fs::read_to_string(store.ledger_path()).unwrap();
+    assert!(ledger.contains("## Session summaries"));
+    assert!(ledger.contains("compaction trigger"));
+    assert!(ledger.contains("tried approach A"));
+}
+
+#[test]
+fn hundred_sessions_keep_ledger_under_50kb() {
+    let repo = temp_repo();
+    init::init(repo.path(), None, None).unwrap();
+    let store = Store::at(repo.path());
+    let mut m = store.manifest().unwrap();
+    m.compaction.provider = "none".to_string();
+    store.write_manifest(&m).unwrap();
+    for i in 0..100 {
+        store
+            .append(&Event::new(
+                kinds::NOTE,
+                "user",
+                json!({"text": format!("session {i} note about the work")}),
+            ))
+            .unwrap();
+        store
+            .append(&Event::new(
+                kinds::COMMAND,
+                "terminal",
+                json!({"command": "cargo test", "exit_code": 101, "noise": false}),
+            ))
+            .unwrap();
+        store
+            .append(&Event::new(
+                kinds::TODO,
+                "user",
+                json!({"text": format!("todo {i}")}),
+            ))
+            .unwrap();
+        if i % 10 == 0 {
+            store
+                .append(&Event::new(
+                    kinds::DECISION,
+                    "user",
+                    json!({"text": format!("decision {i}"), "reason": "because"}),
+                ))
+                .unwrap();
+        }
+        if i == 99 {
+            store
+                .append(&Event::new(
+                    kinds::BLOCKER,
+                    "user",
+                    json!({"text": "final blocker"}),
+                ))
+                .unwrap();
+        }
+        let label = format!("sim{i:03}");
+        let events = store.archive_session(&label).unwrap();
+        filo_core::compaction::compact_session(&store, &events, &label).unwrap();
+    }
+    let ledger_len = fs::metadata(store.ledger_path()).unwrap().len();
+    assert!(ledger_len <= 50 * 1024, "ledger {ledger_len} bytes > 50KB");
+    assert!(store.archives().unwrap().len() <= filo_core::compaction::RETENTION_ARCHIVES);
+    assert_eq!(store.decisions().unwrap().len(), 10);
+    let handoff = export::gather(&store).unwrap();
+    let md = export::render_markdown(&handoff, 4000);
+    assert!(export::estimate_tokens(&md) <= 4000);
+    assert!(md.contains("decision 90"));
+    assert!(md.contains("final blocker"));
+}

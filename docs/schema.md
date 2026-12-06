@@ -52,11 +52,14 @@ Machine-readable contract: `schema/filo.schema.json` (MIT).
   `filo capture drain` (rate-limited background flush, and before
   commit/status/export). Not part of the durable record; safe to delete.
 - `session/archive/<UTCstamp>-<shorthash>.jsonl` — one file per commit.
-  Immutable once written.
+  Immutable once written; pruned beyond the last 12 (retention) once their
+  summary is in the ledger.
 - `decisions/decisions.jsonl` — every `decision` and `discarded` event,
   mirrored at append time. **Append-only for everyone.**
 - `decisions/ledger.md` — human-readable mirror, one line per entry:
-  `- [decision] <text> — <reason> (<date>)`. Append-only.
+  `- [decision] <text> — <reason> (<date>)`. Also carries a
+  `## Session summaries` section: per-commit blocks `### <stamp> <commit>`
+  with ≤3 bullets (≤120 chars each). Append-only.
 - `filo.json` — manifest (project name/goal, capture flags, compaction
   provider/model/url/trigger, export default budget). Editable by the user
   (`filo goal`, hand edits); not part of the append-only guarantee.
