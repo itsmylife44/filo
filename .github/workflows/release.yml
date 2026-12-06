@@ -76,3 +76,36 @@ jobs:
         with:
           files: artifacts/**/*
           fail_on_unmatched_files: true
+
+  homebrew:
+    name: Update Homebrew tap
+    needs: release
+    runs-on: ubuntu-latest
+    # Skipped until the HOMEBREW_TAP_TOKEN secret exists (fine-grained PAT,
+    # Contents: read/write on itsmylife44/homebrew-filo).
+    env:
+      TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        if: env.TAP_TOKEN != ''
+      - uses: actions/checkout@v4
+        if: env.TAP_TOKEN != ''
+        with:
+          repository: itsmylife44/homebrew-filo
+          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          path: tap
+      - name: Regenerate formula
+        if: env.TAP_TOKEN != ''
+        run: bash packaging/homebrew/bump.sh "${GITHUB_REF_NAME#v}" tap/Formula/filo.rb
+      - name: Commit and push
+        if: env.TAP_TOKEN != ''
+        working-directory: tap
+        run: |
+          if git diff --quiet; then
+            echo "formula already up to date"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "filo ${GITHUB_REF_NAME#v}"
+          git push

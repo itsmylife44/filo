@@ -47,11 +47,21 @@ local offline UI.
 
 ## Quickstart (turnkey)
 
-From a checkout of this repository:
+Install the `filo` binary with Homebrew (macOS arm64/Intel, Linux x86_64):
+
+```sh
+brew install itsmylife44/filo/filo
+```
+
+or build it from a checkout of this repository:
 
 ```sh
 cargo install --path crates/filo-cli   # builds and installs the single `filo` binary
+```
 
+Then, in any repository:
+
+```sh
 cd your-repo
 filo init        # auto-setup: detects stack/goal/agents, installs hooks + MCP
 filo doctor      # verify what is configured (and what is missing)
