@@ -81,10 +81,10 @@ jobs:
     name: Update Homebrew tap
     needs: release
     runs-on: ubuntu-latest
-    # Skipped until the HOMEBREW_TAP_TOKEN secret exists (fine-grained PAT,
-    # Contents: read/write on itsmylife44/homebrew-filo).
+    # Skipped until the HOMEBREW_TAP_DEPLOY_KEY secret exists (private half of
+    # a read-write deploy key on itsmylife44/homebrew-filo).
     env:
-      TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+      TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
     steps:
       - uses: actions/checkout@v4
         if: env.TAP_TOKEN != ''
@@ -92,7 +92,7 @@ jobs:
         if: env.TAP_TOKEN != ''
         with:
           repository: itsmylife44/homebrew-filo
-          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          ssh-key: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
           path: tap
       - name: Regenerate formula
         if: env.TAP_TOKEN != ''
