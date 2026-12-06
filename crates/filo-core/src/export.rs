@@ -318,7 +318,7 @@ pub fn detect_stack(root: &Path) -> Vec<String> {
 }
 
 pub fn estimate_tokens(text: &str) -> usize {
-    (text.chars().count() + 3) / 4
+    text.chars().count().div_ceil(4)
 }
 
 struct Section {
@@ -496,7 +496,7 @@ fn body_of(sections: &[Section]) -> String {
     s
 }
 
-fn trim_to_budget(header: &str, sections: &mut Vec<Section>, budget: usize) -> String {
+fn trim_to_budget(header: &str, sections: &mut [Section], budget: usize) -> String {
     let mut out = format!("{header}{}", body_of(sections));
     while estimate_tokens(&out) > budget {
         let candidate = sections

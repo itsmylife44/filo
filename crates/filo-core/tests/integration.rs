@@ -230,11 +230,11 @@ fn terminal_capture_filters_noise_and_keeps_failures() {
     .unwrap()
     .unwrap();
     assert_eq!(ev.data["exit_code"].as_i64().unwrap(), 101);
-    assert_eq!(ev.data["noise"].as_bool().unwrap(), false);
+    assert!(!ev.data["noise"].as_bool().unwrap());
     let noise = filo_core::terminal::record_command(&store, rec("cargoo test", 127, ""))
         .unwrap()
         .unwrap();
-    assert_eq!(noise.data["noise"].as_bool().unwrap(), true);
+    assert!(noise.data["noise"].as_bool().unwrap());
     let events = store.session_events().unwrap();
     assert_eq!(
         events.iter().filter(|e| e.kind == kinds::COMMAND).count(),
@@ -267,8 +267,8 @@ fn spool_drain_records_failures_and_skips_noise() {
     let commands: Vec<&Event> = events.iter().filter(|e| e.kind == kinds::COMMAND).collect();
     assert_eq!(commands.len(), 2);
     assert_eq!(commands[0].data["exit_code"].as_i64().unwrap(), 3);
-    assert_eq!(commands[0].data["noise"].as_bool().unwrap(), false);
-    assert_eq!(commands[1].data["noise"].as_bool().unwrap(), true);
+    assert!(!commands[0].data["noise"].as_bool().unwrap());
+    assert!(commands[1].data["noise"].as_bool().unwrap());
     assert_eq!(filo_core::terminal::drain_spool(&store).unwrap(), 0);
 }
 
@@ -337,7 +337,7 @@ fn playwright_fixture_ingests() {
     assert_eq!(d["runner"].as_str().unwrap(), "playwright");
     assert_eq!(d["total"].as_u64().unwrap(), 3);
     assert_eq!(d["failed"].as_u64().unwrap(), 1);
-    assert_eq!(d["flaky"].as_bool().unwrap(), true);
+    assert!(d["flaky"].as_bool().unwrap());
     assert!(d["failures"][0]["name"]
         .as_str()
         .unwrap()
@@ -354,9 +354,9 @@ fn flaky_replay_detected() {
     init::init(repo.path(), None, None).unwrap();
     let store = Store::at(repo.path());
     let run1 = filo_core::test_ingest::ingest(&store, &fixture("pytest_flaky_run1.json")).unwrap();
-    assert_eq!(run1.data["flaky"].as_bool().unwrap(), false);
+    assert!(!run1.data["flaky"].as_bool().unwrap());
     let run2 = filo_core::test_ingest::ingest(&store, &fixture("pytest_flaky_run2.json")).unwrap();
-    assert_eq!(run2.data["flaky"].as_bool().unwrap(), true);
+    assert!(run2.data["flaky"].as_bool().unwrap());
     assert_eq!(
         run2.data["flaky_tests"][0].as_str().unwrap(),
         "test_math.py::test_sub"
