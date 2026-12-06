@@ -11,16 +11,19 @@ node server.mjs            # finds .filo/ by walking up from cwd
 FILO_DIR=/path/repo/.filo node server.mjs
 ```
 
-Register in Claude Code:
+You normally don't run this file from here: `filo init` embeds it, writes it to
+`.filo/mcp/server.mjs` in your repository, and registers it for Claude Code
+(`.mcp.json`) and Cursor (`.cursor/mcp.json`). To register it by hand in
+Claude Code:
 
 ```sh
-claude mcp add filo -- node /absolute/path/to/filo/mcp-server/server.mjs
+claude mcp add filo -- node /path/to/your-repo/.filo/mcp/server.mjs
 ```
 
 Generic MCP client config:
 
 ```json
-{ "mcpServers": { "filo": { "command": "node", "args": ["/path/to/filo/mcp-server/server.mjs"] } } }
+{ "mcpServers": { "filo": { "command": "node", "args": ["/path/to/your-repo/.filo/mcp/server.mjs"] } } }
 ```
 
 ## Tools

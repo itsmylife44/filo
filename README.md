@@ -2,64 +2,79 @@
 
 > The thread between your AI agents.
 
-## What is Filo?
+[![CI](https://github.com/itsmylife44/filo/actions/workflows/ci.yml/badge.svg)](https://github.com/itsmylife44/filo/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/itsmylife44/filo)](https://github.com/itsmylife44/filo/releases/latest)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 
-Filo is a local, automatic context layer for AI-assisted development. It
-captures the *why* and *how* behind your code — decisions, discarded
-approaches, failed commands, test results, TODOs — and hands that context to
-any AI agent (Claude Code, Codex, Cursor, Copilot, Aider, local models).
+**Stop re-explaining your repo to every AI agent.** Filo automatically records
+the *why* behind your code (decisions, abandoned approaches, failing commands,
+flaky tests, open TODOs) and hands it to whichever agent you use next: Claude
+Code, Codex, Cursor, Copilot, Aider or a local model.
+
+Everything runs locally in a single binary and is stored in `.filo/` inside your
+repo. No cloud, no account, no telemetry.
+
+```sh
+brew install itsmylife44/filo/filo
+cd your-repo && filo init      # one-time, auto-detects your agents
+# ...work normally; commits, commands and test runs are captured...
+filo handoff                   # paste into the next agent: it already knows
+```
 
 ## Why?
 
 Git tracks **what** changed. It does not track **why** you chose SQLite over
 Redis, which approach you already tried and abandoned, which test is flaky, or
-what is left to do. So when you switch AI agents mid-task — or come back after
-a week — the new agent starts from zero and you re-explain the project.
+what is left to do. So when you switch AI agents mid-task, or come back after
+a week, the new agent starts from zero and you explain the project again.
 
-Filo fixes that: the context lives in your repo (`.filo/`), travels with the
-code, and is portable to any agent. No cloud, no account, no telemetry.
-
-## What it does for you
-
-**Before Filo** — switching agents:
+**Without Filo**, every time you switch agents:
 
 > "We're refactoring billing. We tried Redis but dropped it (memory). We're
 > using SQLite. The export test is flaky. Don't touch the auth module..."
-> — re-explaining everything, every time.
 
-**With Filo** — switching agents:
+**With Filo**, run `filo handoff` and paste the package into the new agent. It
+already knows the goal, the decisions, the discarded approaches, the failures
+and the next steps, so you continue where you left off.
 
-> Run `filo handoff`, paste the package into the new agent. It already knows
-> the goal, decisions, discarded approaches, failures, and next steps. You
-> continue where you left off.
+## Why not the agent's built-in memory?
 
-**Status: M0–M6 (roadmap complete).** Automatic git/terminal/test capture,
-commit-triggered compaction, offline semantic search, import + agent
-integrations, recurring-failure detection, team sync, monorepo scoping, and a
-local offline UI.
+Claude Code, Codex and Cursor each keep their own memory or rules files. Filo
+complements them:
 
-## Requirements
+| | Built-in agent memory | Filo |
+|---|---|---|
+| Works across agents | One agent each | Any agent (MCP, AGENTS.md, markdown, JSON) |
+| How context is captured | You or the agent write it down | Captured automatically from git hooks, the terminal and test reports |
+| Failed commands and flaky tests | Not tracked | Recorded, with recurring-failure detection |
+| Discarded approaches | Only if someone writes them down | First-class `discarded` entries the agent won't blindly retry |
+| Where it lives | Agent-specific files or cloud | `.filo/` in your repo, versioned and shared with the team |
+| Format | Proprietary | Open JSON schema (MIT) |
 
-- **Rust (stable)** and **Git** — for the `filo` binary and the capture hooks.
-- **Node ≥ 18** — only for the optional MCP server (zero npm dependencies).
-- **Ollama** — optional, for neural session summaries; a deterministic
-  mechanical fallback works without it.
+## Features
 
-## Quickstart (turnkey)
+- Automatic capture of commits, branches, terminal commands and test runs
+  (JUnit XML, pytest, Playwright), with flaky-test detection.
+- Commit-triggered compaction into a human-readable decision ledger.
+- Offline semantic search over decisions, with no model server needed.
+- One-command setup for Claude Code, Codex, Cursor and Aider, plus an MCP server.
+- Team sync with no merge conflicts, scoped handoffs for monorepos, and a
+  local offline web UI.
 
-Install the `filo` binary with Homebrew (macOS arm64/Intel, Linux x86_64):
+## Install
 
-```sh
-brew install itsmylife44/filo/filo
-```
+| Platform | Command |
+|---|---|
+| macOS (Apple Silicon / Intel), Linux x86_64 | `brew install itsmylife44/filo/filo` |
+| Windows x86_64 | Download `filo-windows-x86_64.zip` from the [latest release](https://github.com/itsmylife44/filo/releases/latest) and put `filo.exe` on your `PATH` |
+| From source (Rust stable) | `cargo install --path crates/filo-cli` from a checkout |
 
-or build it from a checkout of this repository:
+Optional:
 
-```sh
-cargo install --path crates/filo-cli   # builds and installs the single `filo` binary
-```
+- **Node ≥ 18** to run the MCP server (zero npm dependencies).
+- **Ollama** for neural session summaries. A deterministic fallback works without it.
 
-Then, in any repository:
+## Quickstart
 
 ```sh
 cd your-repo
@@ -101,15 +116,16 @@ no arguments for a friendly overview, or `filo doctor` anytime to check setup.
 
 ## Terminal capture
 
-Source the wrapper for your shell from its profile (one line, then forget it):
+`filo init` writes the shell wrappers to `.filo/shell/` and prints the exact
+line for your shell. Add that line to your shell profile once:
 
 ```sh
 # bash / zsh (.bashrc / .zshrc)
-. /path/to/filo/hooks/filo.bash.sh
+. /path/to/your-repo/.filo/shell/filo.bash.sh
 # fish (config.fish)
-source /path/to/filo/hooks/filo.fish
+source /path/to/your-repo/.filo/shell/filo.fish
 # PowerShell ($PROFILE)
-. /path/to/filo/hooks/filo.ps1
+. C:\path\to\your-repo\.filo\shell\filo.ps1
 ```
 
 The bash/zsh wrapper appends to a local spool (shell builtin, ~0.5 ms overhead)
@@ -155,7 +171,7 @@ decisions persist forever. Configure in `.filo/filo.json` under `compaction`
 ## Semantic search
 
 ```sh
-filo search "scelte database"
+filo search "database choice"
 filo search "cache memory" --limit 3 --format json
 ```
 
@@ -217,10 +233,13 @@ resources, no network beyond localhost — fully offline.
 ## MCP server (optional)
 
 Any MCP-compliant agent can query the context instead of receiving it all
-upfront. Zero dependencies — just Node ≥ 18:
+upfront. Zero dependencies, just Node ≥ 18. `filo init` writes the server to
+`.filo/mcp/server.mjs` and registers it automatically for Claude Code
+(`.mcp.json`) and Cursor (`.cursor/mcp.json`); for Codex it prints the
+`~/.codex/config.toml` snippet. To register it by hand:
 
 ```sh
-claude mcp add filo -- node /path/to/filo/mcp-server/server.mjs
+claude mcp add filo -- node /path/to/your-repo/.filo/mcp/server.mjs
 ```
 
 Tools: `get_session`, `search_decisions`, `get_blockers`,
@@ -233,7 +252,9 @@ Tools: `get_session`, `search_decisions`, `get_blockers`,
 ├── filo.json            manifest (schema v1, project, config)
 ├── session/current.jsonl   active session, append-only
 ├── session/archive/        one file per commit
-└── decisions/              decision log + human-readable ledger (append-only)
+├── decisions/              decision log + human-readable ledger (append-only)
+├── mcp/server.mjs          MCP server written by `filo init`
+└── shell/                  terminal-capture wrappers (bash/zsh, fish, PowerShell)
 ```
 
 Commit it. The context travels with the code — that's the point.
