@@ -927,3 +927,67 @@ fn ui_routes_serve_offline_context() {
     let missing = filo_core::ui::route(&store, "/nope");
     assert_eq!(missing.status, 404);
 }
+
+#[test]
+fn setup_detects_goal_and_writes_mcp_and_wrappers() {
+    let repo = temp_repo();
+    fs::write(
+        repo.path().join("Cargo.toml"),
+        "[package]\nname = \"demo\"\ndescription = \"a test project goal\"\n",
+    )
+    .unwrap();
+    init::init(repo.path(), None, None).unwrap();
+    let store = Store::at(repo.path());
+    let report = filo_core::setup::enhance(&store).unwrap();
+    assert_eq!(report.goal.as_deref(), Some("a test project goal"));
+    assert_eq!(
+        store.manifest().unwrap().project.goal,
+        "a test project goal"
+    );
+    assert!(store.filo_dir().join("mcp").join("server.mjs").is_file());
+    assert!(store
+        .filo_dir()
+        .join("shell")
+        .join("filo.bash.sh")
+        .is_file());
+    assert!(store.filo_dir().join("shell").join("filo.ps1").is_file());
+}
+
+#[test]
+fn setup_configures_detected_claude_agent() {
+    let repo = temp_repo();
+    fs::create_dir_all(repo.path().join(".claude")).unwrap();
+    init::init(repo.path(), None, None).unwrap();
+    let store = Store::at(repo.path());
+    let report = filo_core::setup::enhance(&store).unwrap();
+    assert!(report.agents.iter().any(|a| a.agent == "claude-code"));
+    let mcp = fs::read_to_string(repo.path().join(".mcp.json")).unwrap();
+    assert!(mcp.contains("filo"));
+    assert!(mcp.contains("server.mjs"));
+    let settings = fs::read_to_string(repo.path().join(".claude").join("settings.json")).unwrap();
+    assert!(settings.contains("claude-capture.mjs"));
+}
+
+#[test]
+fn doctor_reports_missing_then_configured() {
+    let repo = temp_repo();
+    let before = filo_core::doctor::diagnose(repo.path());
+    let init_check = before.iter().find(|c| c.name == "initialized").unwrap();
+    assert!(!init_check.ok);
+    assert!(init_check.fix.is_some());
+
+    init::init(repo.path(), None, Some("goal")).unwrap();
+    let store = Store::at(repo.path());
+    filo_core::setup::enhance(&store).unwrap();
+    let after = filo_core::doctor::diagnose(repo.path());
+    for name in [
+        "initialized",
+        "git hooks",
+        "union merge",
+        "MCP server",
+        "project goal",
+    ] {
+        let c = after.iter().find(|c| c.name == name).unwrap();
+        assert!(c.ok, "{name} should be ok");
+    }
+}

@@ -2,20 +2,41 @@
 
 > The thread between your AI agents.
 
-Git tracks **what** changed in your code. Filo tracks **why**, **how**, what
-was tried and discarded, and what's left to do — automatically, locally, in
-your repo, portable to any AI agent.
+## What is Filo?
 
-Switch from Claude Code to Codex to Cursor mid-task without explaining the
-project from zero. No cloud, no account, no telemetry.
+Filo is a local, automatic context layer for AI-assisted development. It
+captures the *why* and *how* behind your code — decisions, discarded
+approaches, failed commands, test results, TODOs — and hands that context to
+any AI agent (Claude Code, Codex, Cursor, Copilot, Aider, local models).
 
-**Status: M0–M6 (roadmap complete).** Automatic git capture, terminal capture
-(bash/zsh/fish/PowerShell wrappers + `filo run`), test-runner ingestion
-(JUnit XML, pytest JSON, Playwright JSON with flaky detection),
-commit-triggered compaction (Ollama with deterministic fallback), offline
-semantic search (`filo search`, sqlite-vec), import + agent integrations
-(Claude Code, Codex, Cursor, Aider), recurring-failure detection, team sync
-via git union merge, monorepo scoping, and a local offline UI (`filo ui`).
+## Why?
+
+Git tracks **what** changed. It does not track **why** you chose SQLite over
+Redis, which approach you already tried and abandoned, which test is flaky, or
+what is left to do. So when you switch AI agents mid-task — or come back after
+a week — the new agent starts from zero and you re-explain the project.
+
+Filo fixes that: the context lives in your repo (`.filo/`), travels with the
+code, and is portable to any agent. No cloud, no account, no telemetry.
+
+## What it does for you
+
+**Before Filo** — switching agents:
+
+> "We're refactoring billing. We tried Redis but dropped it (memory). We're
+> using SQLite. The export test is flaky. Don't touch the auth module..."
+> — re-explaining everything, every time.
+
+**With Filo** — switching agents:
+
+> Run `filo handoff`, paste the package into the new agent. It already knows
+> the goal, decisions, discarded approaches, failures, and next steps. You
+> continue where you left off.
+
+**Status: M0–M6 (roadmap complete).** Automatic git/terminal/test capture,
+commit-triggered compaction, offline semantic search, import + agent
+integrations, recurring-failure detection, team sync, monorepo scoping, and a
+local offline UI.
 
 ## Requirements
 
@@ -24,7 +45,7 @@ via git union merge, monorepo scoping, and a local offline UI (`filo ui`).
 - **Ollama** — optional, for neural session summaries; a deterministic
   mechanical fallback works without it.
 
-## Quickstart
+## Quickstart (turnkey)
 
 From a checkout of this repository:
 
@@ -32,25 +53,28 @@ From a checkout of this repository:
 cargo install --path crates/filo-cli   # builds and installs the single `filo` binary
 
 cd your-repo
-filo init --goal "ship the billing refactor"
+filo init        # auto-setup: detects stack/goal/agents, installs hooks + MCP
+filo doctor      # verify what is configured (and what is missing)
 
 # ...work normally. Every commit is captured automatically via git hooks.
 
-filo note "discarded Redis because memory insufficient" --kind discarded --why "RAM < 512MB"
 filo note "use SQLite for the index" --kind decision --why "local-first, zero deps"
-filo note "wire the export into CI" --kind todo
-
 filo status                # what context is captured right now
 filo handoff               # prompt-ready markdown → paste into the next agent
 filo export --format json --out context.json
-filo export --budget 2000  # tighter token budget
 ```
+
+`filo init` detects your stack and goal, installs git hooks, finds the AI
+agents you use and configures them (MCP + context artifacts), and prints the
+one manual step left (enable terminal capture in your shell). Run `filo` with
+no arguments for a friendly overview, or `filo doctor` anytime to check setup.
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `filo init [--goal] [--name]` | Create `.filo/`, install git hooks (idempotent, preserves your existing hooks) |
+| `filo init [--goal] [--name]` | Auto-setup: create `.filo/`, install hooks, detect goal/stack/agents, configure MCP (idempotent) |
+| `filo doctor` | Diagnose what is configured (hooks, capture, MCP, agents) and what is missing, with fix commands |
 | `filo note <text> [--kind note\|decision\|discarded\|todo\|blocker] [--why <reason>]` | Register explicit context |
 | `filo goal <text>` | Set the project goal used in handoffs |
 | `filo status` | Show captured context |

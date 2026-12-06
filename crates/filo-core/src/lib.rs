@@ -11,6 +11,8 @@
 pub mod capture;
 /// Commit-triggered session compaction (Ollama with a mechanical fallback).
 pub mod compaction;
+/// Diagnostics: what is configured, what is missing, and how to fix it.
+pub mod doctor;
 /// Handoff gathering and budgeted markdown / AGENTS.md rendering.
 pub mod export;
 /// Thin wrappers over git plumbing commands.
@@ -25,6 +27,8 @@ pub mod integrate;
 pub mod schema;
 /// Offline vector search over the decision log (sqlite-vec).
 pub mod search;
+/// Guided auto-setup: detect goal/stack/agents and configure integrations.
+pub mod setup;
 /// The append-only `.filo/` store.
 pub mod store;
 /// Terminal command capture, noise filtering, and `filo run`.

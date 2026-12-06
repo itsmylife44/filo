@@ -8,7 +8,8 @@ use serde_json::json;
 
 use filo_core::schema::{kinds, Event};
 use filo_core::{
-    capture, export, import, init, integrate, search, terminal, test_ingest, ui, Store,
+    capture, doctor, export, import, init, integrate, search, setup, terminal, test_ingest, ui,
+    Store,
 };
 
 #[derive(Parser)]
@@ -19,7 +20,7 @@ use filo_core::{
 )]
 struct Cli {
     #[command(subcommand)]
-    cmd: Cmd,
+    cmd: Option<Cmd>,
 }
 
 #[derive(Subcommand)]
@@ -97,6 +98,8 @@ enum Cmd {
         #[arg(long, default_value = "7777")]
         port: u16,
     },
+    /// Diagnose what is configured (hooks, capture, MCP, agents) and what is missing
+    Doctor,
 }
 
 #[derive(Subcommand)]
@@ -152,7 +155,11 @@ fn main() -> ExitCode {
 
 fn run(cli: Cli) -> Result<()> {
     let cwd = std::env::current_dir()?;
-    match cli.cmd {
+    let Some(cmd) = cli.cmd else {
+        print_overview(&cwd);
+        return Ok(());
+    };
+    match cmd {
         Cmd::Init { goal, name } => {
             let report = init::init(&cwd, name.as_deref(), goal.as_deref())?;
             if report.already_initialized {
@@ -178,8 +185,36 @@ fn run(cli: Cli) -> Result<()> {
                     eprintln!("filo: e.g. FILO_BIN={}", exe.display());
                 }
             }
-            println!("filo: every commit is now captured automatically. Try `filo status`.");
-            println!("filo: optional terminal capture: source hooks/filo.bash.sh (bash/zsh), hooks/filo.fish, or hooks/filo.ps1 from your shell profile.");
+            println!("filo: every commit is now captured automatically.");
+            let store = Store::find(&cwd)?;
+            match setup::enhance(&store) {
+                Ok(s) => {
+                    println!();
+                    println!("Automatic now:");
+                    println!("  - git commits captured on every commit (hooks)");
+                    println!("  - union merge for the decision log (team-safe)");
+                    if !s.stack.is_empty() {
+                        println!("  - stack detected: {}", s.stack.join(", "));
+                    }
+                    for a in &s.automatic {
+                        println!("  - {a}");
+                    }
+                    if !s.agents.is_empty() {
+                        let names: Vec<&str> = s.agents.iter().map(|a| a.agent).collect();
+                        println!("  - agents detected: {}", names.join(", "));
+                    }
+                    if !s.manual.is_empty() {
+                        println!();
+                        println!("Manual step(s) left:");
+                        for m in &s.manual {
+                            println!("  - {m}");
+                        }
+                    }
+                    println!();
+                    println!("Run `filo doctor` to verify, `filo handoff` to switch agents.");
+                }
+                Err(e) => eprintln!("filo: auto-setup partial: {e:#}"),
+            }
         }
         Cmd::Capture { what } => {
             let store = match Store::find(&cwd) {
@@ -405,8 +440,48 @@ fn run(cli: Cli) -> Result<()> {
             let store = Store::find(&cwd)?;
             ui::serve(&store, port)?;
         }
+        Cmd::Doctor => {
+            let checks = doctor::diagnose(&cwd);
+            println!("filo doctor");
+            for c in &checks {
+                println!(
+                    "  [{}] {} — {}",
+                    if c.ok { "ok" } else { "--" },
+                    c.name,
+                    c.detail
+                );
+                if !c.ok {
+                    if let Some(fix) = &c.fix {
+                        println!("       fix: {fix}");
+                    }
+                }
+            }
+            let missing = checks.iter().filter(|c| !c.ok).count();
+            println!();
+            if missing == 0 {
+                println!("All set.");
+            } else {
+                println!("{missing} item(s) to review (see fix commands above).");
+            }
+        }
     }
     Ok(())
+}
+
+fn print_overview(cwd: &std::path::Path) {
+    println!("Filo — the thread between your AI agents.");
+    println!("It captures the why/how behind your code (decisions, failures, tests,");
+    println!("TODOs) and hands it to any AI agent. Local, automatic, in your repo.");
+    println!();
+    if Store::find(cwd).is_ok() {
+        println!("This repo is initialized. Next:");
+        println!("  filo status     see the captured context");
+        println!("  filo handoff    generate a package for your next agent");
+        println!("  filo doctor     check what is configured");
+    } else {
+        println!("Next step: run `filo init` in your repo to set up automatic capture.");
+        println!("Then `filo doctor` to verify and `filo handoff` to switch agents.");
+    }
 }
 
 fn emit_handoff(
