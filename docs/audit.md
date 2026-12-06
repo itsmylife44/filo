@@ -68,3 +68,22 @@ originale (cattura terminale/test + compattazione + ricerca) è tutto consegnato
 4. MEDIUM thiserror (3): decidere se refactor ora o issue post-MVP.
 5. RIVERIFICARE: clippy -D warnings pulito, fmt pulito, test verdi, demo end-to-end.
 Committare ogni gruppo separatamente. NON dire "fatto" senza gate verde.
+
+## Resolution (2026-12-06)
+
+Applicati e committati per gruppo, gate verde (clippy `-D warnings`, fmt, 54/54 test):
+
+- **Gruppo 1** (`7285be1`): HIGH clippy (1–2) + LOW bool assert (7).
+- **Gruppo 2** (`763bb91`): unwrap/expect → `?` (4), SAFETY comment (10),
+  MCP limit clamp 1..=100 (8), UI header bound 8KB + 431 (9).
+- **Gruppo 3** (`ce27f4f`): CI GitHub Actions fmt+clippy+test+coverage (5),
+  doc comment su tutta l'API pubblica con `#![deny(missing_docs)]` (6).
+- **Gruppo 4**: thiserror (3) — **valutazione: issue post-MVP, non refactor ora.**
+  Motivazione: `anyhow` in libreria è un should-fix idiomatico, non un bug di
+  correttezza/sicurezza; la migrazione a `FiloError` (thiserror) tocca ogni
+  modulo, la propagazione errori nella CLI e i 54 test, ed è un cambiamento
+  breaking dell'API pubblica (`anyhow::Result` → `Result<T, FiloError>`).
+  Beneficio marginale a questo stadio; da fare deliberatamente post-MVP.
+  Tracciato come issue: "migrare filo-core da anyhow a thiserror".
+
+Sicurezza: postura confermata buona (review manuale), nessun finding aperto.
