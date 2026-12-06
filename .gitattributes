@@ -3,3 +3,10 @@ hooks/post-checkout text eol=lf
 hooks/*.sh text eol=lf
 hooks/*.fish text eol=lf
 *.rs text eol=lf
+
+# >>> filo >>>
+.filo/decisions/decisions.jsonl merge=union
+.filo/decisions/ledger.md merge=union
+.filo/session/current.jsonl merge=union
+.filo/session/archive/*.jsonl merge=union
+# <<< filo <<<

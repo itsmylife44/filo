@@ -785,3 +785,145 @@ fn diagnostic_event_captured() {
         .iter()
         .any(|e| e.kind == kinds::DIAGNOSTIC && e.data["file"] == "src/main.rs"));
 }
+
+#[test]
+fn gitattributes_union_block_idempotent() {
+    let repo = temp_repo();
+    let attrs = repo.path().join(".gitattributes");
+    fs::write(&attrs, "*.rs text eol=lf\n").unwrap();
+    init::init(repo.path(), None, None).unwrap();
+    init::init(repo.path(), None, None).unwrap();
+    let content = fs::read_to_string(&attrs).unwrap();
+    assert!(content.contains("*.rs text eol=lf"));
+    assert_eq!(content.matches("# >>> filo >>>").count(), 1);
+    assert!(content.contains(".filo/decisions/decisions.jsonl merge=union"));
+}
+
+#[test]
+fn two_clones_merge_decisions_without_conflicts() {
+    let a = temp_repo();
+    init::init(a.path(), None, None).unwrap();
+    git(a.path(), &["add", "-A"]);
+    git(a.path(), &["commit", "-m", "filo init"]);
+    let b_parent = tempfile::tempdir().unwrap();
+    let b = b_parent.path().join("clone");
+    let out = Command::new("git")
+        .arg("clone")
+        .arg(a.path())
+        .arg(&b)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "clone failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    git(&b, &["config", "user.email", "b@filo.dev"]);
+    git(&b, &["config", "user.name", "B"]);
+    let sa = Store::at(a.path());
+    let sb = Store::at(&b);
+    sa.append(&Event::new(
+        kinds::DECISION,
+        "user",
+        json!({"text": "decision from A", "reason": "ra"}),
+    ))
+    .unwrap();
+    sb.append(&Event::new(
+        kinds::DECISION,
+        "user",
+        json!({"text": "decision from B", "reason": "rb"}),
+    ))
+    .unwrap();
+    git(a.path(), &["add", "-A"]);
+    git(a.path(), &["commit", "-m", "A decision"]);
+    git(&b, &["add", "-A"]);
+    git(&b, &["commit", "-m", "B decision"]);
+    git(&b, &["fetch", "origin"]);
+    let branch = filo_core::git::git(a.path(), &["rev-parse", "--abbrev-ref", "HEAD"]).unwrap();
+    let merge = Command::new("git")
+        .arg("-C")
+        .arg(&b)
+        .arg("merge")
+        .arg("--no-edit")
+        .arg(format!("origin/{branch}"))
+        .output()
+        .unwrap();
+    assert!(
+        merge.status.success(),
+        "merge conflicted: {}",
+        String::from_utf8_lossy(&merge.stderr)
+    );
+    let decisions = sb.decisions().unwrap();
+    assert!(decisions.iter().any(|e| e.text() == "decision from A"));
+    assert!(decisions.iter().any(|e| e.text() == "decision from B"));
+}
+
+#[test]
+fn monorepo_handoff_scoped_to_subproject() {
+    let repo = temp_repo();
+    init::init(repo.path(), None, None).unwrap();
+    fs::remove_file(git_hooks_dir(repo.path()).join("post-commit")).unwrap();
+    let store = Store::at(repo.path());
+    fs::create_dir_all(repo.path().join("packages/api")).unwrap();
+    fs::create_dir_all(repo.path().join("packages/web")).unwrap();
+    fs::write(repo.path().join("packages/api/lib.rs"), "pub fn a() {}\n").unwrap();
+    git(repo.path(), &["add", "packages/api/lib.rs"]);
+    git(repo.path(), &["commit", "-m", "api: add lib"]);
+    capture::commit(&store).unwrap();
+    fs::write(
+        repo.path().join("packages/web/app.ts"),
+        "export const b = 1;\n",
+    )
+    .unwrap();
+    git(repo.path(), &["add", "packages/web/app.ts"]);
+    git(repo.path(), &["commit", "-m", "web: add app"]);
+    capture::commit(&store).unwrap();
+    let scoped = export::gather_scoped(&store, Some("packages/api")).unwrap();
+    assert!(!scoped.files_touched.is_empty());
+    assert!(scoped
+        .files_touched
+        .iter()
+        .all(|p| p.starts_with("packages/api/")));
+    assert_eq!(scoped.commits.len(), 1);
+    assert!(scoped.commits[0].message.contains("api"));
+    let full = export::gather(&store).unwrap();
+    assert_eq!(full.commits.len(), 2);
+    assert!(full.files_touched.len() > scoped.files_touched.len());
+}
+
+#[test]
+fn read_jsonl_dedups_by_id() {
+    let repo = temp_repo();
+    init::init(repo.path(), None, None).unwrap();
+    let store = Store::at(repo.path());
+    let ev = Event::new(kinds::DECISION, "user", json!({"text": "same decision"}));
+    let line = serde_json::to_string(&ev).unwrap();
+    fs::write(store.decisions_path(), format!("{line}\n{line}\n")).unwrap();
+    assert_eq!(store.decisions().unwrap().len(), 1);
+}
+
+#[test]
+fn ui_routes_serve_offline_context() {
+    let repo = temp_repo();
+    init::init(repo.path(), None, None).unwrap();
+    let store = Store::at(repo.path());
+    store
+        .append(&Event::new(
+            kinds::DECISION,
+            "user",
+            json!({"text": "use SQLite for the index", "reason": "local-first"}),
+        ))
+        .unwrap();
+    let root = filo_core::ui::route(&store, "/");
+    assert_eq!(root.status, 200);
+    assert!(root.body.contains("<html"));
+    assert!(!root.body.contains("http://") && !root.body.contains("https://"));
+    let ctx = filo_core::ui::route(&store, "/api/context");
+    assert_eq!(ctx.status, 200);
+    assert!(ctx.body.contains("use SQLite for the index"));
+    let hits = filo_core::ui::route(&store, "/api/search?q=sqlite%20index");
+    assert_eq!(hits.status, 200);
+    assert!(hits.body.contains("use SQLite for the index"));
+    let missing = filo_core::ui::route(&store, "/nope");
+    assert_eq!(missing.status, 404);
+}

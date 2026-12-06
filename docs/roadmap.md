@@ -111,14 +111,26 @@ deferred.
   Codex guard refuses non-Filo AGENTS.md; Cursor/Aider views generated
   (tests + live). ✓
 
-## M6 — Team sync, monorepo, local UI
+## M6 — Team sync, monorepo, local UI ✓ (done 2026-12-06)
 
-Scope: decision-log sharing via git (append-only union merge driver),
-per-subproject context in monorepos, local web UI (timeline, decision graph,
-search).
+Scope: decision-log sharing via git's built-in `union` merge driver
+(marked `.gitattributes` block installed by `filo init`, idempotent,
+preserves foreign attributes; readers dedup events by id), monorepo
+scoping (`filo handoff/export --scope <dir>` filters commits/files/command
+failures; nearest `.filo/` wins for nested contexts), local offline UI
+(`filo ui`: zero-dependency HTTP server on 127.0.0.1, embedded SPA with
+timeline, decision graph, vector search).
 
-**Verify:** two clones appending decisions merge without conflicts; monorepo
-handoff can be scoped to a subproject; UI runs fully offline.
+**Verify (executed):**
+- Two clones appending decisions merge without conflicts: integration test
+  (clone → parallel appends → fetch → merge) + live demo via a bare team
+  remote (push/fetch/merge): "Auto-merging .filo/decisions/decisions.jsonl",
+  both decisions present, zero conflict markers. ✓
+- Monorepo handoff scopable to a subproject: integration test + live demo
+  (`--scope packages/api` shows only api commits/files). ✓
+- UI fully offline: route tests assert no external URLs; live server on
+  127.0.0.1:7799 served HTML, /api/context (decisions), /api/search (vector
+  hits with distances); loopback-only bind. ✓
 
 ## Success metrics → milestones
 

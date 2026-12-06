@@ -12,11 +12,13 @@ const POST_COMMIT: &str = include_str!("../../../hooks/post-commit");
 const POST_CHECKOUT: &str = include_str!("../../../hooks/post-checkout");
 const BEGIN: &str = "# >>> filo >>>";
 const END: &str = "# <<< filo <<<";
+const ATTRIBUTES_BLOCK: &str = "# >>> filo >>>\n.filo/decisions/decisions.jsonl merge=union\n.filo/decisions/ledger.md merge=union\n.filo/session/current.jsonl merge=union\n.filo/session/archive/*.jsonl merge=union\n# <<< filo <<<";
 
 pub struct InitReport {
     pub already_initialized: bool,
     pub filo_dir: PathBuf,
     pub hooks: Vec<PathBuf>,
+    pub gitattributes: PathBuf,
 }
 
 pub fn init(start: &Path, name: Option<&str>, goal: Option<&str>) -> Result<InitReport> {
@@ -47,11 +49,31 @@ pub fn init(start: &Path, name: Option<&str>, goal: Option<&str>) -> Result<Init
         install_hook(&path, template)?;
         hooks.push(path);
     }
+    let gitattributes = root.join(".gitattributes");
+    install_gitattributes(&gitattributes)?;
     Ok(InitReport {
         already_initialized,
         filo_dir: store.filo_dir(),
         hooks,
+        gitattributes,
     })
+}
+
+fn install_gitattributes(path: &Path) -> Result<()> {
+    let content = if !path.exists() {
+        format!("{ATTRIBUTES_BLOCK}\n")
+    } else {
+        let existing = fs::read_to_string(path)?;
+        match (existing.find(BEGIN), existing.find(END)) {
+            (Some(b), Some(e)) if e >= b => {
+                let end = e + END.len();
+                format!("{}{}{}", &existing[..b], ATTRIBUTES_BLOCK, &existing[end..])
+            }
+            _ => format!("{}\n{}\n", existing.trim_end(), ATTRIBUTES_BLOCK),
+        }
+    };
+    fs::write(path, content)?;
+    Ok(())
 }
 
 fn install_hook(path: &Path, template: &str) -> Result<()> {

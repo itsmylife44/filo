@@ -10,6 +10,7 @@ pub mod search;
 pub mod store;
 pub mod terminal;
 pub mod test_ingest;
+pub mod ui;
 
 pub use schema::{Event, Manifest, SCHEMA_VERSION};
 pub use store::Store;

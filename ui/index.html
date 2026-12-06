@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Filo — local context UI</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.5 ui-monospace,"Cascadia Code",Consolas,monospace; background:#0d1117; color:#e6edf3; }
+  header { padding:16px 24px; border-bottom:1px solid #30363d; display:flex; gap:16px; align-items:baseline; flex-wrap:wrap; }
+  header h1 { font-size:18px; margin:0; }
+  header .goal { color:#8b949e; }
+  nav { display:flex; gap:8px; padding:12px 24px; border-bottom:1px solid #30363d; }
+  nav button { background:#21262d; color:#e6edf3; border:1px solid #30363d; border-radius:6px; padding:6px 14px; cursor:pointer; font:inherit; }
+  nav button.active { background:#1f6feb; border-color:#1f6feb; }
+  main { padding:16px 24px; }
+  section { display:none; }
+  section.active { display:block; }
+  .event { display:flex; gap:10px; padding:6px 0; border-bottom:1px solid #161b22; }
+  .ts { color:#8b949e; white-space:nowrap; }
+  .kind { border-radius:4px; padding:0 6px; font-size:12px; height:fit-content; white-space:nowrap; background:#30363d; }
+  .k-decision { background:#238636; }
+  .k-discarded, .k-blocker { background:#da3633; }
+  .k-commit { background:#1f6feb; }
+  .k-command { background:#8957e5; }
+  .k-test_result { background:#9e6a03; }
+  .k-session_start, .k-branch, .k-diagnostic { background:#21262d; color:#8b949e; }
+  .text { word-break:break-word; }
+  .reason { color:#8b949e; }
+  #search-input { width:100%; max-width:480px; background:#0d1117; border:1px solid #30363d; color:#e6edf3; border-radius:6px; padding:8px 12px; font:inherit; }
+  .hit { padding:8px 0; border-bottom:1px solid #161b22; }
+  .dist { color:#8b949e; font-size:12px; }
+  svg { max-width:100%; }
+  .legend { color:#8b949e; margin-bottom:8px; }
+  .empty { color:#8b949e; padding:12px 0; }
+</style>
+</head>
+<body>
+<header><h1 id="project">Filo</h1><span class="goal" id="goal"></span><span class="goal" id="meta"></span></header>
+<nav>
+  <button data-tab="timeline" class="active">Timeline</button>
+  <button data-tab="graph">Decision graph</button>
+  <button data-tab="search">Search</button>
+</nav>
+<main>
+  <section id="timeline" class="active"><div id="events"></div></section>
+  <section id="graph">
+    <div class="legend">green = decision · red = discarded · edge = shared vocabulary · hover a node for the full text</div>
+    <svg id="graph-svg" width="760" height="560"></svg>
+  </section>
+  <section id="search">
+    <input id="search-input" placeholder="search decisions… (offline vector index)">
+    <div id="hits"></div>
+  </section>
+</main>
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+document.querySelectorAll('nav button').forEach((b) => (b.onclick = () => {
+  document.querySelectorAll('nav button').forEach((x) => x.classList.toggle('active', x === b));
+  document.querySelectorAll('main section').forEach((s) => s.classList.toggle('active', s.id === b.dataset.tab));
+}));
+function evText(ev) {
+  const d = ev.data || {};
+  if (d.text) return d.text + (d.reason ? ' — ' + d.reason : '');
+  if (ev.kind === 'commit') return (d.short_hash || '') + ' ' + (d.message || '').split('\n')[0];
+  if (ev.kind === 'command') return (d.command || '') + ' (exit ' + (d.exit_code ?? '?') + ')';
+  if (ev.kind === 'test_result') return (d.runner || '') + ': ' + (d.failed ?? 0) + ' failed / ' + (d.total ?? 0) + ' total';
+  if (ev.kind === 'branch') return '→ ' + (d.to || '');
+  if (ev.kind === 'diagnostic') return (d.file || '') + ': ' + (d.message || '');
+  return JSON.stringify(d).slice(0, 160);
+}
+async function load() {
+  const ctx = await (await fetch('/api/context')).json();
+  $('#project').textContent = 'Filo — ' + (ctx.project?.name ?? '');
+  $('#goal').textContent = ctx.project?.goal || '';
+  $('#meta').textContent = (ctx.archives ?? 0) + ' archived sessions';
+  const events = (ctx.events || []).slice().reverse();
+  $('#events').innerHTML = events.length
+    ? events.map((ev) =>
+        '<div class="event"><span class="ts">' + esc((ev.ts || '').replace('T', ' ').slice(0, 19)) + '</span>' +
+        '<span class="kind k-' + esc(ev.kind) + '">' + esc(ev.kind) + '</span>' +
+        '<span class="text">' + esc(evText(ev)) + '</span></div>').join('')
+    : '<div class="empty">no events yet</div>';
+  drawGraph(ctx.handoff?.decisions || [], ctx.handoff?.discarded || []);
+}
+function words(s) {
+  return new Set(String(s).toLowerCase().split(/[^a-z0-9à-ÿ]+/).filter((w) => w.length > 3));
+}
+function drawGraph(decisions, discarded) {
+  const nodes = [
+    ...decisions.map((d) => ({ ...d, kind: 'decision' })),
+    ...discarded.map((d) => ({ ...d, kind: 'discarded' })),
+  ].slice(0, 40);
+  const svg = $('#graph-svg');
+  const W = 760, H = 560, cx = W / 2, cy = H / 2, R = Math.min(W, H) / 2 - 90;
+  nodes.forEach((n, i) => {
+    const a = (2 * Math.PI * i) / Math.max(nodes.length, 1) - Math.PI / 2;
+    n.x = cx + R * Math.cos(a);
+    n.y = cy + R * Math.sin(a);
+    n.w = words(n.text + ' ' + (n.reason || ''));
+  });
+  let edges = '';
+  for (let i = 0; i < nodes.length; i++) {
+    for (let j = i + 1; j < nodes.length; j++) {
+      let shared = 0;
+      nodes[i].w.forEach((w) => { if (nodes[j].w.has(w)) shared++; });
+      if (shared >= 2) edges += '<line x1="' + nodes[i].x + '" y1="' + nodes[i].y + '" x2="' + nodes[j].x + '" y2="' + nodes[j].y + '" stroke="#30363d" stroke-width="1"/>';
+    }
+  }
+  const circles = nodes.map((n) => {
+    const color = n.kind === 'decision' ? '#238636' : '#da3633';
+    const label = esc(n.text.length > 34 ? n.text.slice(0, 34) + '…' : n.text);
+    const anchor = n.x < cx - 20 ? 'end' : n.x > cx + 20 ? 'start' : 'middle';
+    const dx = n.x < cx - 20 ? -12 : n.x > cx + 20 ? 12 : 0;
+    const dy = Math.abs(n.x - cx) <= 20 ? (n.y < cy ? -14 : 20) : 4;
+    return '<circle cx="' + n.x + '" cy="' + n.y + '" r="7" fill="' + color + '"><title>' + esc(n.text + (n.reason ? ' — ' + n.reason : '')) + '</title></circle>' +
+      '<text x="' + (n.x + dx) + '" y="' + (n.y + dy) + '" fill="#8b949e" font-size="11" text-anchor="' + anchor + '">' + label + '</text>';
+  }).join('');
+  svg.innerHTML = nodes.length ? edges + circles : '<text x="20" y="30" fill="#8b949e">no decisions yet</text>';
+}
+let timer;
+$('#search-input').addEventListener('input', (e) => {
+  clearTimeout(timer);
+  timer = setTimeout(async () => {
+    const q = e.target.value.trim();
+    if (!q) { $('#hits').innerHTML = ''; return; }
+    const r = await (await fetch('/api/search?q=' + encodeURIComponent(q))).json();
+    $('#hits').innerHTML = (r.results || []).length
+      ? r.results.map((h) =>
+          '<div class="hit"><span class="kind k-' + esc(h.kind) + '">' + esc(h.kind) + '</span> ' +
+          esc(h.text) + (h.reason ? ' <span class="reason">— ' + esc(h.reason) + '</span>' : '') +
+          ' <span class="dist">dist ' + Number(h.distance).toFixed(3) + '</span></div>').join('')
+      : '<div class="empty">no matches</div>';
+  }, 200);
+});
+load();
+</script>
+</body>
+</html>

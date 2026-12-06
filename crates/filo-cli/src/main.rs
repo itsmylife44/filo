@@ -7,7 +7,9 @@ use clap::{Parser, Subcommand};
 use serde_json::json;
 
 use filo_core::schema::{kinds, Event};
-use filo_core::{capture, export, import, init, integrate, search, terminal, test_ingest, Store};
+use filo_core::{
+    capture, export, import, init, integrate, search, terminal, test_ingest, ui, Store,
+};
 
 #[derive(Parser)]
 #[command(
@@ -54,6 +56,8 @@ enum Cmd {
         budget: Option<usize>,
         #[arg(long)]
         out: Option<PathBuf>,
+        #[arg(long)]
+        scope: Option<String>,
     },
     /// Alias for `export --format markdown`
     Handoff {
@@ -61,6 +65,8 @@ enum Cmd {
         budget: Option<usize>,
         #[arg(long)]
         out: Option<PathBuf>,
+        #[arg(long)]
+        scope: Option<String>,
     },
     /// Run a command, stream its output live, and capture it as context
     Run {
@@ -85,6 +91,11 @@ enum Cmd {
         agent: String,
         #[arg(long)]
         write: bool,
+    },
+    /// Serve the local offline UI (timeline, decision graph, search) on 127.0.0.1
+    Ui {
+        #[arg(long, default_value = "7777")]
+        port: u16,
     },
 }
 
@@ -152,6 +163,10 @@ fn run(cli: Cli) -> Result<()> {
             for hook in &report.hooks {
                 println!("filo: hook installed {}", hook.display());
             }
+            println!(
+                "filo: union merge configured {}",
+                report.gitattributes.display()
+            );
             let resolved = init::resolve_filo_binary(
                 std::env::var("FILO_BIN").ok().as_deref(),
                 std::env::var_os("PATH").as_deref(),
@@ -318,11 +333,12 @@ fn run(cli: Cli) -> Result<()> {
             format,
             budget,
             out,
+            scope,
         } => {
-            emit_handoff(&cwd, &format, budget, out)?;
+            emit_handoff(&cwd, &format, budget, out, scope.as_deref())?;
         }
-        Cmd::Handoff { budget, out } => {
-            emit_handoff(&cwd, "markdown", budget, out)?;
+        Cmd::Handoff { budget, out, scope } => {
+            emit_handoff(&cwd, "markdown", budget, out, scope.as_deref())?;
         }
         Cmd::Run { argv } => {
             let store = Store::find(&cwd).ok();
@@ -385,6 +401,10 @@ fn run(cli: Cli) -> Result<()> {
                 println!("filo: {note}");
             }
         }
+        Cmd::Ui { port } => {
+            let store = Store::find(&cwd)?;
+            ui::serve(&store, port)?;
+        }
     }
     Ok(())
 }
@@ -394,12 +414,13 @@ fn emit_handoff(
     format: &str,
     budget: Option<usize>,
     out: Option<PathBuf>,
+    scope: Option<&str>,
 ) -> Result<()> {
     let store = Store::find(cwd)?;
     let _ = terminal::drain_spool(&store);
     let manifest = store.manifest()?;
     let budget = budget.unwrap_or(manifest.export.default_budget_tokens as usize);
-    let handoff = export::gather(&store)?;
+    let handoff = export::gather_scoped(&store, scope)?;
     let content = match format {
         "markdown" => export::render_markdown(&handoff, budget),
         "json" => serde_json::to_string_pretty(&handoff)?,

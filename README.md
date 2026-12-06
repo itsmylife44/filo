@@ -9,14 +9,13 @@ your repo, portable to any AI agent.
 Switch from Claude Code to Codex to Cursor mid-task without explaining the
 project from zero. No cloud, no account, no telemetry.
 
-**Status: M0–M5.** Automatic git capture, terminal capture (bash/zsh/fish/
-PowerShell wrappers + `filo run`), test-runner ingestion (JUnit XML, pytest
-JSON, Playwright JSON with flaky detection), commit-triggered compaction
-(Ollama with deterministic fallback), offline semantic search (`filo search`,
-sqlite-vec), import + agent integrations (Claude Code, Codex, Cursor, Aider),
-recurring-failure detection, explicit decision logging, budgeted prompt-ready
-export, and a base MCP server all work today.
-See `docs/roadmap.md` for what's next (M6: team sync, monorepo, local UI).
+**Status: M0–M6 (roadmap complete).** Automatic git capture, terminal capture
+(bash/zsh/fish/PowerShell wrappers + `filo run`), test-runner ingestion
+(JUnit XML, pytest JSON, Playwright JSON with flaky detection),
+commit-triggered compaction (Ollama with deterministic fallback), offline
+semantic search (`filo search`, sqlite-vec), import + agent integrations
+(Claude Code, Codex, Cursor, Aider), recurring-failure detection, team sync
+via git union merge, monorepo scoping, and a local offline UI (`filo ui`).
 
 ## Quickstart
 
@@ -47,14 +46,15 @@ filo export --budget 2000  # tighter token budget
 | `filo goal <text>` | Set the project goal used in handoffs |
 | `filo status` | Show captured context |
 | `filo run -- <cmd> [args...]` | Run a command, stream output live, capture it (exit code + truncated output) |
-| `filo handoff [--budget N] [--out FILE]` | Prompt-ready markdown package |
-| `filo export --format markdown\|json\|agents-md [--budget N] [--out FILE]` | Handoff, structured JSON, or AGENTS.md-compatible view |
+| `filo handoff [--budget N] [--out FILE] [--scope DIR]` | Prompt-ready markdown package (optionally scoped to a monorepo subproject) |
+| `filo export --format markdown\|json\|agents-md [--budget N] [--out FILE] [--scope DIR]` | Handoff, structured JSON, or AGENTS.md-compatible view |
 | `filo capture commit` / `branch` / `command` / `drain` | Called by hooks and shell wrappers; safe no-op when uninitialized |
 | `filo capture tests <file>` | Ingest a JUnit XML / pytest JSON / Playwright JSON report, with flaky detection |
 | `filo search <query> [--limit N] [--format text\|json] [--rebuild]` | Vector search over the decision log, fully offline |
 | `filo import <file>` | Absorb a Filo JSON/markdown handoff from another agent (dedup, append-only) |
 | `filo integrate <claude-code\|codex\|cursor\|aider> [--write]` | Generate agent integration artifacts (dry-run by default) |
 | `filo capture diagnostic --file F --message M [--line N] [--severity S] [--tool T]` | Record an LSP/editor diagnostic |
+| `filo ui [--port N]` | Local offline UI: timeline, decision graph, vector search (127.0.0.1 only) |
 
 ## Terminal capture
 
@@ -141,6 +141,35 @@ appends with dedup and never rewrites existing entries. `filo integrate` is a
 dry-run by default and refuses to overwrite files it didn't generate (your
 hand-written AGENTS.md is safe). LSP/editor bridges can record diagnostics
 with `filo capture diagnostic`; a real-time LSP bridge is future work.
+
+## Team sync & monorepo
+
+`filo init` writes a marked `.gitattributes` block that sets git's built-in
+`union` merge driver on the append-only files (decision log, ledger, session
+logs). Two clones can append decisions in parallel and merge without
+conflicts — no custom merge driver config, no cloud; the attributes travel
+with the repo. Readers dedup events by id, so union duplicates are harmless.
+
+In a monorepo, scope the handoff to a subproject:
+
+```sh
+filo handoff --scope packages/api
+```
+
+Commits, files, and command failures are filtered to that path; decisions
+stay project-wide. A subdirectory can also have its own `.filo/` (run
+`filo init` inside it) — commands resolve the nearest one.
+
+## Local UI
+
+```sh
+filo ui --port 7777    # http://127.0.0.1:7777
+```
+
+A single-binary, zero-dependency web UI served on loopback only: event
+timeline, decision graph (decisions vs discarded, edges = shared vocabulary),
+and vector search backed by the same offline sqlite-vec index. No external
+resources, no network beyond localhost — fully offline.
 
 ## MCP server (optional)
 

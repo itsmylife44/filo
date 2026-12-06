@@ -17,6 +17,7 @@ filo/
 │   │   └── tests/          integration tests on real temp git repos
 │   └── filo-cli/           the `filo` binary (clap)
 ├── hooks/                  sh hook templates, embedded via include_str!
+├── ui/                     offline SPA (index.html), embedded in the binary
 ├── mcp-server/             zero-dependency Node MCP stdio server (server.mjs)
 ├── schema/                 MIT-licensed JSON Schema + examples (the product)
 └── docs/                   analysis, schema reference, roadmap
@@ -110,3 +111,16 @@ filo/
   appended to the ledger's Session summaries section; raw archives are pruned
   beyond the 12-session retention window. The ledger stays ≤ 50 KB after 100
   sessions (verified by simulation).
+
+## Team sync, monorepo, UI
+
+- **Team sync**: `filo init` installs a marked `.gitattributes` block using
+  git's built-in `union` merge driver on append-only files. Parallel appends
+  in two clones merge without conflicts; `read_jsonl` dedups by event id.
+  No cloud, no custom driver config — the attributes travel with the repo.
+- **Monorepo**: `--scope <dir>` on export/handoff filters commits, files, and
+  command failures (by cwd) to a subproject; decisions stay project-wide.
+  `Store::find` resolves the nearest `.filo/`, so nested contexts work.
+- **UI**: `filo ui` serves an embedded SPA from a zero-dependency HTTP server
+  bound to 127.0.0.1 only. Routes: `/` (HTML), `/api/context` (handoff +
+  events), `/api/search` (sqlite-vec KNN). Read-only; no external resources.

@@ -81,6 +81,9 @@ impl Store {
                 "# Filo decision ledger\n\n> Append-only. Agents may add entries, never rewrite history.\n\n",
             )?;
         }
+        if !self.decisions_path().exists() {
+            fs::write(self.decisions_path(), "")?;
+        }
         Ok(())
     }
 
@@ -184,6 +187,7 @@ pub fn read_jsonl(path: &Path) -> Result<Vec<Event>> {
     }
     let f = fs::File::open(path)?;
     let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     for line in BufReader::new(f).lines() {
         let line = line?;
         let trimmed = line.trim();
@@ -191,7 +195,7 @@ pub fn read_jsonl(path: &Path) -> Result<Vec<Event>> {
             continue;
         }
         if let Ok(ev) = serde_json::from_str::<Event>(trimmed) {
-            if ev.v <= SCHEMA_VERSION {
+            if ev.v <= SCHEMA_VERSION && seen.insert(ev.id.clone()) {
                 out.push(ev);
             }
         }

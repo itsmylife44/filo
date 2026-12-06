@@ -76,6 +76,33 @@ pub struct Handoff {
 }
 
 pub fn gather(store: &Store) -> Result<Handoff> {
+    gather_scoped(store, None)
+}
+
+pub fn gather_scoped(store: &Store, scope: Option<&str>) -> Result<Handoff> {
+    let scope_norm = scope
+        .map(|s| s.replace('\\', "/").trim_matches('/').to_string())
+        .filter(|s| !s.is_empty());
+    let in_scope = |path: &str| -> bool {
+        match &scope_norm {
+            None => true,
+            Some(s) => path == s || path.starts_with(&format!("{s}/")),
+        }
+    };
+    let root_norm = store.repo_root.to_string_lossy().replace('\\', "/");
+    let cwd_in_scope = |cwd: Option<&str>| -> bool {
+        match (&scope_norm, cwd) {
+            (None, _) | (Some(_), None) => true,
+            (Some(s), Some(c)) => {
+                let c_norm = c.replace('\\', "/");
+                let rel = c_norm
+                    .strip_prefix(&root_norm)
+                    .map(|r| r.trim_start_matches('/'))
+                    .unwrap_or(&c_norm);
+                rel == s || rel.starts_with(&format!("{s}/"))
+            }
+        }
+    };
     let manifest = store.manifest()?;
     let events = store.recent_events(12)?;
     let ledger = store.decisions()?;
@@ -89,6 +116,14 @@ pub fn gather(store: &Store) -> Result<Handoff> {
         commits = commits.split_off(commits.len() - 10);
     }
     commits.reverse();
+    if scope_norm.is_some() {
+        for c in &mut commits {
+            c.files.retain(|f| in_scope(&f.path));
+            c.insertions = c.files.iter().map(|f| f.insertions).sum();
+            c.deletions = c.files.iter().map(|f| f.deletions).sum();
+        }
+        commits.retain(|c| !c.files.is_empty());
+    }
 
     let mut seen = HashSet::new();
     let mut files_touched = Vec::new();
@@ -129,6 +164,7 @@ pub fn gather(store: &Store) -> Result<Handoff> {
                 .unwrap_or(0)
                 != 0
         })
+        .filter(|e| cwd_in_scope(e.data.get("cwd").and_then(|v| v.as_str())))
         .map(|e| CommandEntry {
             ts: e.ts,
             command: e
@@ -201,6 +237,7 @@ pub fn gather(store: &Store) -> Result<Handoff> {
                 .and_then(|v| v.as_i64())
                 .unwrap_or(0)
                 != 0
+            && cwd_in_scope(e.data.get("cwd").and_then(|v| v.as_str()))
         {
             let cmd = e
                 .data

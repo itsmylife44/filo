@@ -65,6 +65,9 @@ Machine-readable contract: `schema/filo.schema.json` (MIT).
   (`filo goal`, hand edits); not part of the append-only guarantee.
 - `index/decisions.sqlite` — rebuildable sqlite-vec vector index over the
   decision log (auto-rebuilt when decisions change), gitignored.
+- `.gitattributes` (repo root) — `filo init` installs a marked block setting
+  `merge=union` (git built-in driver) on the append-only files so parallel
+  clones merge without conflicts. Readers dedup events by `id`.
 
 ## Export formats
 
