@@ -6,6 +6,8 @@
 [![Release](https://img.shields.io/github/v/release/itsmylife44/filo)](https://github.com/itsmylife44/filo/releases/latest)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 
+![filo demo: init, capture decisions and a failing test, then hand off to the next agent](demo/filo.gif)
+
 **Stop re-explaining your repo to every AI agent.** Filo automatically records
 the *why* behind your code (decisions, abandoned approaches, failing commands,
 flaky tests, open TODOs) and hands it to whichever agent you use next: Claude
