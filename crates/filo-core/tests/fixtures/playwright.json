@@ -1,0 +1,29 @@
+{
+  "config": { "rootDir": "tests" },
+  "suites": [
+    {
+      "title": "app.spec.ts",
+      "suites": [],
+      "specs": [
+        {
+          "title": "renders home",
+          "ok": true,
+          "tests": [{ "status": "expected", "results": [{ "status": "passed" }] }]
+        },
+        {
+          "title": "submits form",
+          "ok": false,
+          "tests": [
+            {
+              "status": "unexpected",
+              "results": [
+                { "status": "failed", "error": { "message": "locator('button#submit') not found" } }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "stats": { "expected": 1, "unexpected": 1, "flaky": 1, "skipped": 0, "duration": 1234.5 }
+}

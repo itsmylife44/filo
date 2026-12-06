@@ -7,7 +7,7 @@ use clap::{Parser, Subcommand};
 use serde_json::json;
 
 use filo_core::schema::{kinds, Event};
-use filo_core::{capture, export, init, terminal, Store};
+use filo_core::{capture, export, init, terminal, test_ingest, Store};
 
 #[derive(Parser)]
 #[command(
@@ -92,6 +92,9 @@ enum CaptureCmd {
         stderr: Option<String>,
     },
     Drain,
+    Tests {
+        file: PathBuf,
+    },
 }
 
 fn main() -> ExitCode {
@@ -173,6 +176,20 @@ fn run(cli: Cli) -> Result<()> {
                 )
                 .map(|_| ()),
                 CaptureCmd::Drain => terminal::drain_spool(&store).map(|_| ()),
+                CaptureCmd::Tests { file } => test_ingest::ingest(&store, &file).map(|ev| {
+                    let d = &ev.data;
+                    println!(
+                        "filo: tests captured — {}: {} failed / {} total{}",
+                        d.get("runner").and_then(|v| v.as_str()).unwrap_or("?"),
+                        d.get("failed").and_then(|v| v.as_u64()).unwrap_or(0),
+                        d.get("total").and_then(|v| v.as_u64()).unwrap_or(0),
+                        if d.get("flaky").and_then(|v| v.as_bool()) == Some(true) {
+                            " (flaky)"
+                        } else {
+                            ""
+                        }
+                    );
+                }),
             };
             if let Err(e) = result {
                 eprintln!("filo: capture skipped: {e:#}");

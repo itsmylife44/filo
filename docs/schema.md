@@ -39,7 +39,7 @@ Machine-readable contract: `schema/filo.schema.json` (MIT).
 | `todo`          | `text`                                                       | user      | M0 ✓   |
 | `blocker`       | `text`                                                       | user      | M0 ✓   |
 | `command`       | `command`, `exit_code`, `cwd?`, `duration_ms?`, `stdout?`, `stderr?`, `noise?` | terminal | M1 ✓ |
-| `test_result`   | `runner`, `total`, `passed`, `failed`, `skipped?`, `duration_ms?`, `flaky?`, `failures[]?` | tests | M2 |
+| `test_result`   | `runner`, `total`, `passed`, `failed`, `skipped?`, `duration_ms?`, `flaky?`, `flaky_tests?[]`, `failures[]?` | tests | M2 ✓ |
 | `diagnostic`    | `file`, `severity`, `message`, `line?`, `tool?`              | lsp       | M5     |
 
 `files[]` entries: `{path, status (A/M/D/R/...), insertions, deletions}`.

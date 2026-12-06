@@ -1,0 +1,13 @@
+{
+  "duration": 0.2,
+  "exitcode": 1,
+  "summary": { "passed": 1, "failed": 1, "total": 2 },
+  "tests": [
+    { "nodeid": "test_math.py::test_add", "outcome": "passed" },
+    {
+      "nodeid": "test_math.py::test_sub",
+      "outcome": "failed",
+      "call": { "longrepr": "AssertionError: flaky failure" }
+    }
+  ]
+}

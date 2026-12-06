@@ -1,0 +1,16 @@
+{
+  "created": 1765000000.0,
+  "duration": 0.42,
+  "exitcode": 1,
+  "summary": { "passed": 2, "failed": 1, "total": 3 },
+  "tests": [
+    { "nodeid": "test_math.py::test_add", "outcome": "passed", "duration": 0.01 },
+    { "nodeid": "test_math.py::test_sub", "outcome": "passed", "duration": 0.01 },
+    {
+      "nodeid": "test_math.py::test_div",
+      "outcome": "failed",
+      "duration": 0.02,
+      "call": { "longrepr": "AssertionError: assert 1 == 2" }
+    }
+  ]
+}

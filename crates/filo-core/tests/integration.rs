@@ -271,3 +271,109 @@ fn spool_drain_records_failures_and_skips_noise() {
     assert_eq!(commands[1].data["noise"].as_bool().unwrap(), true);
     assert_eq!(filo_core::terminal::drain_spool(&store).unwrap(), 0);
 }
+
+fn fixture(name: &str) -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("fixtures")
+        .join(name)
+}
+
+#[test]
+fn junit_fixture_ingests() {
+    let repo = temp_repo();
+    init::init(repo.path(), None, None).unwrap();
+    let store = Store::at(repo.path());
+    let ev = filo_core::test_ingest::ingest(&store, &fixture("junit.xml")).unwrap();
+    let d = &ev.data;
+    assert_eq!(d["runner"].as_str().unwrap(), "junit");
+    assert_eq!(d["total"].as_u64().unwrap(), 5);
+    assert_eq!(d["failed"].as_u64().unwrap(), 2);
+    assert_eq!(d["skipped"].as_u64().unwrap(), 1);
+    assert_eq!(d["passed"].as_u64().unwrap(), 2);
+    assert_eq!(d["duration_ms"].as_u64().unwrap(), 500);
+    let names: Vec<&str> = d["failures"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["name"].as_str().unwrap())
+        .collect();
+    assert!(names.contains(&"test_b"));
+    assert!(names.contains(&"test_d"));
+    assert!(d["failures"][0]["message"]
+        .as_str()
+        .unwrap()
+        .contains("assert 1 == 2"));
+}
+
+#[test]
+fn pytest_fixture_ingests() {
+    let repo = temp_repo();
+    init::init(repo.path(), None, None).unwrap();
+    let store = Store::at(repo.path());
+    let ev = filo_core::test_ingest::ingest(&store, &fixture("pytest.json")).unwrap();
+    let d = &ev.data;
+    assert_eq!(d["runner"].as_str().unwrap(), "pytest");
+    assert_eq!(d["total"].as_u64().unwrap(), 3);
+    assert_eq!(d["failed"].as_u64().unwrap(), 1);
+    assert_eq!(d["passed"].as_u64().unwrap(), 2);
+    assert_eq!(
+        d["failures"][0]["name"].as_str().unwrap(),
+        "test_math.py::test_div"
+    );
+    assert!(d["failures"][0]["message"]
+        .as_str()
+        .unwrap()
+        .contains("AssertionError"));
+}
+
+#[test]
+fn playwright_fixture_ingests() {
+    let repo = temp_repo();
+    init::init(repo.path(), None, None).unwrap();
+    let store = Store::at(repo.path());
+    let ev = filo_core::test_ingest::ingest(&store, &fixture("playwright.json")).unwrap();
+    let d = &ev.data;
+    assert_eq!(d["runner"].as_str().unwrap(), "playwright");
+    assert_eq!(d["total"].as_u64().unwrap(), 3);
+    assert_eq!(d["failed"].as_u64().unwrap(), 1);
+    assert_eq!(d["flaky"].as_bool().unwrap(), true);
+    assert!(d["failures"][0]["name"]
+        .as_str()
+        .unwrap()
+        .contains("submits form"));
+    assert!(d["failures"][0]["message"]
+        .as_str()
+        .unwrap()
+        .contains("locator"));
+}
+
+#[test]
+fn flaky_replay_detected() {
+    let repo = temp_repo();
+    init::init(repo.path(), None, None).unwrap();
+    let store = Store::at(repo.path());
+    let run1 = filo_core::test_ingest::ingest(&store, &fixture("pytest_flaky_run1.json")).unwrap();
+    assert_eq!(run1.data["flaky"].as_bool().unwrap(), false);
+    let run2 = filo_core::test_ingest::ingest(&store, &fixture("pytest_flaky_run2.json")).unwrap();
+    assert_eq!(run2.data["flaky"].as_bool().unwrap(), true);
+    assert_eq!(
+        run2.data["flaky_tests"][0].as_str().unwrap(),
+        "test_math.py::test_sub"
+    );
+}
+
+#[test]
+fn test_results_appear_in_handoff() {
+    let repo = temp_repo();
+    init::init(repo.path(), None, None).unwrap();
+    let store = Store::at(repo.path());
+    filo_core::test_ingest::ingest(&store, &fixture("pytest.json")).unwrap();
+    let handoff = export::gather(&store).unwrap();
+    assert_eq!(handoff.test_runs.len(), 1);
+    assert_eq!(handoff.test_runs[0].failed, 1);
+    let md = export::render_markdown(&handoff, 4000);
+    assert!(md.contains("## Test results"));
+    assert!(md.contains("pytest: 1 failed / 3 total"));
+    assert!(md.contains("test_math.py::test_div"));
+}

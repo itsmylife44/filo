@@ -38,14 +38,19 @@ Atuin history import: deferred (optional).
   Git-bash/MSYS), PowerShell launch 2.1 ms avg. ✓
 - No output leaves the machine (all paths local). ✓
 
-## M2 — Test runner ingestion
+## M2 — Test runner ingestion ✓ (done 2026-12-06)
 
-Scope: `filo capture tests <file>` for JUnit XML, pytest JSON, Playwright
-JSON; flaky detection (same test fail→pass without intervening code change).
+Scope: `filo capture tests <file>` for JUnit XML, pytest JSON
+(pytest-json-report), Playwright JSON; flaky detection (same test fail→pass
+within a session, i.e. no intervening commit; Playwright `stats.flaky`
+honored); latest run per runner in the handoff's Test results section.
 
-**Verify:** fixture files for all three formats parse into `test_result`
-events; a replayed flaky sequence sets `flaky: true`; failures appear in the
-handoff under a dedicated section.
+**Verify (executed):**
+- Fixtures for all three formats parse into `test_result` events with correct
+  counts, failure names, and messages (integration tests + live CLI demo). ✓
+- Replayed flaky sequence sets `flaky: true` and lists `flaky_tests`. ✓
+- Failures appear in the handoff under a dedicated **Test results**
+  section. ✓
 
 ## M3 — Commit-triggered compaction
 

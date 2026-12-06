@@ -9,10 +9,11 @@ your repo, portable to any AI agent.
 Switch from Claude Code to Codex to Cursor mid-task without explaining the
 project from zero. No cloud, no account, no telemetry.
 
-**Status: M0 + M1.** Automatic git capture, terminal capture (bash/zsh/fish/
-PowerShell wrappers + `filo run`), explicit decision logging, budgeted
-prompt-ready export, and a base MCP server work today. Test-runner ingestion,
-local compaction, and semantic search are next (see `docs/roadmap.md`).
+**Status: M0 + M1 + M2.** Automatic git capture, terminal capture (bash/zsh/
+fish/PowerShell wrappers + `filo run`), test-runner ingestion (JUnit XML,
+pytest JSON, Playwright JSON with flaky detection), explicit decision logging,
+budgeted prompt-ready export, and a base MCP server work today. Local
+compaction and semantic search are next (see `docs/roadmap.md`).
 
 ## Quickstart
 
@@ -46,6 +47,7 @@ filo export --budget 2000  # tighter token budget
 | `filo handoff [--budget N] [--out FILE]` | Prompt-ready markdown package |
 | `filo export --format markdown\|json [--budget N] [--out FILE]` | Same, with JSON for structured import |
 | `filo capture commit` / `branch` / `command` / `drain` | Called by hooks and shell wrappers; safe no-op when uninitialized |
+| `filo capture tests <file>` | Ingest a JUnit XML / pytest JSON / Playwright JSON report, with flaky detection |
 
 ## Terminal capture
 
@@ -70,6 +72,21 @@ Noise filter: successful navigation/inspection commands (`ls`, `cd`,
 failures are recorded with exit code, except transient ones (command-not-found,
 Ctrl-C, syntax errors) which are flagged `noise: true` and kept out of the
 handoff. For output capture, run the command through `filo run -- <cmd>`.
+
+## Test runner capture
+
+Point `filo capture tests` at a report file after a test run:
+
+```sh
+pytest --json-report --json-report-file=report.json && filo capture tests report.json
+npx playwright test --reporter=json > pw.json; filo capture tests pw.json
+filo capture tests target/junit.xml        # JUnit XML (cargo nextest, Maven, ...)
+```
+
+Flaky detection: a test that failed in a previous run of the same session
+(no intervening commit) and passes now is flagged `flaky: true` with the test
+names in `flaky_tests`; Playwright's own `stats.flaky` is honored too. The
+handoff shows the latest run per runner under **Test results**.
 
 ## MCP server (optional)
 

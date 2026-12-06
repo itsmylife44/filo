@@ -35,6 +35,17 @@ pub struct CommandEntry {
     pub detail: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct TestRunEntry {
+    pub ts: DateTime<Utc>,
+    pub runner: String,
+    pub total: u32,
+    pub passed: u32,
+    pub failed: u32,
+    pub flaky: bool,
+    pub failure_names: Vec<String>,
+}
+
 #[derive(Debug, Serialize)]
 pub struct Handoff {
     pub schema_version: u32,
@@ -50,6 +61,7 @@ pub struct Handoff {
     pub next_actions: Vec<Entry>,
     pub blockers: Vec<Entry>,
     pub failed_commands: Vec<CommandEntry>,
+    pub test_runs: Vec<TestRunEntry>,
     pub notes: Vec<Entry>,
 }
 
@@ -133,6 +145,41 @@ pub fn gather(store: &Store) -> Result<Handoff> {
     failed_commands.retain(|c| seen_cmd.insert(c.command.clone()));
     failed_commands.truncate(8);
 
+    let mut latest_runs: std::collections::BTreeMap<String, TestRunEntry> =
+        std::collections::BTreeMap::new();
+    for e in events.iter().filter(|e| e.kind == kinds::TEST_RESULT) {
+        let d = &e.data;
+        let runner = d
+            .get("runner")
+            .and_then(|v| v.as_str())
+            .unwrap_or("?")
+            .to_string();
+        let num = |k: &str| d.get(k).and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+        latest_runs.insert(
+            runner.clone(),
+            TestRunEntry {
+                ts: e.ts,
+                runner,
+                total: num("total"),
+                passed: num("passed"),
+                failed: num("failed"),
+                flaky: d.get("flaky").and_then(|v| v.as_bool()).unwrap_or(false),
+                failure_names: d
+                    .get("failures")
+                    .and_then(|v| v.as_array())
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|f| {
+                                f.get("name").and_then(|n| n.as_str()).map(str::to_string)
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+            },
+        );
+    }
+    let test_runs: Vec<TestRunEntry> = latest_runs.into_values().collect();
+
     Ok(Handoff {
         schema_version: SCHEMA_VERSION,
         generated_at: Utc::now(),
@@ -147,6 +194,7 @@ pub fn gather(store: &Store) -> Result<Handoff> {
         next_actions: dedup(collect(kinds::TODO, &events, usize::MAX)),
         blockers: dedup(collect(kinds::BLOCKER, &events, usize::MAX)),
         failed_commands,
+        test_runs,
         notes: collect(kinds::NOTE, &events, 5),
     })
 }
@@ -235,6 +283,35 @@ pub fn render_markdown(h: &Handoff, budget: usize) -> String {
                         c.exit_code,
                         c.ts.format("%Y-%m-%d")
                     ),
+                })
+                .collect(),
+            dropped: 0,
+        },
+        Section {
+            title: "Test results",
+            priority: 2,
+            min: 1,
+            items: h
+                .test_runs
+                .iter()
+                .map(|r| {
+                    let mut names = String::new();
+                    if !r.failure_names.is_empty() {
+                        let shown: Vec<&str> =
+                            r.failure_names.iter().take(3).map(|s| s.as_str()).collect();
+                        names = format!(" — {}", shown.join(", "));
+                        if r.failure_names.len() > 3 {
+                            names.push_str(&format!(" +{} more", r.failure_names.len() - 3));
+                        }
+                    }
+                    format!(
+                        "{}: {} failed / {} total{}{}",
+                        r.runner,
+                        r.failed,
+                        r.total,
+                        if r.flaky { " (flaky)" } else { "" },
+                        names
+                    )
                 })
                 .collect(),
             dropped: 0,
@@ -395,6 +472,7 @@ mod tests {
             next_actions: (0..10).map(entry).collect(),
             blockers: (0..3).map(entry).collect(),
             failed_commands: vec![],
+            test_runs: vec![],
             notes: (0..5).map(entry).collect(),
         }
     }

@@ -113,6 +113,11 @@
         "skipped": { "type": "integer", "minimum": 0 },
         "duration_ms": { "type": "integer", "minimum": 0 },
         "flaky": { "type": "boolean" },
+        "flaky_tests": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Tests that failed in a previous run of the same session and passed in this one (no intervening commit)."
+        },
         "failures": {
           "type": "array",
           "items": {

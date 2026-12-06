@@ -30,7 +30,7 @@ filo/
  developer ───► filo note / --kind decision|todo|blocker ─┤
  shell wrapper ► commands.spool ► filo capture drain ─────┤
  filo run ────► command event (live output, truncated) ───┤
- (M2) runner ─► filo capture tests ───────────────────────┤
+ test runner ─► filo capture tests (junit/pytest/playwright) ┤
                                                           ▼
                               .filo/session/current.jsonl  (append-only)
                                                           │
