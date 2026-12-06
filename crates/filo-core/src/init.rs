@@ -79,3 +79,71 @@ fn install_hook(path: &Path, template: &str) -> Result<()> {
     }
     Ok(())
 }
+
+pub fn resolve_filo_binary(
+    filo_bin_env: Option<&str>,
+    path_env: Option<&std::ffi::OsStr>,
+) -> Option<PathBuf> {
+    let name = filo_bin_env.filter(|s| !s.is_empty()).unwrap_or("filo");
+    if name.contains('/') || name.contains('\\') {
+        let p = PathBuf::from(name);
+        return if p.is_file() { Some(p) } else { None };
+    }
+    let path_env = path_env?;
+    for dir in std::env::split_paths(path_env) {
+        let candidate = dir.join(name);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+        #[cfg(windows)]
+        {
+            let exe = dir.join(format!("{name}.exe"));
+            if exe.is_file() {
+                return Some(exe);
+            }
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fake_bin(dir: &Path) -> PathBuf {
+        let name = if cfg!(windows) { "filo.exe" } else { "filo" };
+        let p = dir.join(name);
+        fs::write(&p, "fake").unwrap();
+        p
+    }
+
+    #[test]
+    fn resolver_finds_binary_on_path() {
+        let dir = tempfile::tempdir().unwrap();
+        fake_bin(dir.path());
+        let path = std::env::join_paths([dir.path()]).unwrap();
+        assert!(resolve_filo_binary(None, Some(&path)).is_some());
+    }
+
+    #[test]
+    fn resolver_honors_filo_bin_absolute_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = fake_bin(dir.path());
+        assert!(resolve_filo_binary(Some(bin.to_str().unwrap()), None).is_some());
+        assert!(resolve_filo_binary(Some(&bin.to_str().unwrap().replace("filo", "missing")), None).is_none());
+    }
+
+    #[test]
+    fn resolver_empty_env_falls_back_to_path() {
+        let dir = tempfile::tempdir().unwrap();
+        fake_bin(dir.path());
+        let path = std::env::join_paths([dir.path()]).unwrap();
+        assert!(resolve_filo_binary(Some(""), Some(&path)).is_some());
+    }
+
+    #[test]
+    fn resolver_none_when_unresolvable() {
+        assert!(resolve_filo_binary(None, Some(std::ffi::OsStr::new(""))).is_none());
+        assert!(resolve_filo_binary(None, None).is_none());
+    }
+}

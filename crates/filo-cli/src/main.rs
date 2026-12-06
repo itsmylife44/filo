@@ -98,6 +98,17 @@ fn run(cli: Cli) -> Result<()> {
             for hook in &report.hooks {
                 println!("filo: hook installed {}", hook.display());
             }
+            let resolved = init::resolve_filo_binary(
+                std::env::var("FILO_BIN").ok().as_deref(),
+                std::env::var_os("PATH").as_deref(),
+            );
+            if resolved.is_none() {
+                eprintln!("filo: WARNING — `filo` is not resolvable from PATH, so the git hooks will silently no-op and automatic capture will NOT work.");
+                eprintln!("filo: fix: install with `cargo install --path crates/filo-cli`, or set FILO_BIN to the binary path.");
+                if let Ok(exe) = std::env::current_exe() {
+                    eprintln!("filo: e.g. FILO_BIN={}", exe.display());
+                }
+            }
             println!("filo: every commit is now captured automatically. Try `filo status`.");
         }
         Cmd::Capture { what } => {

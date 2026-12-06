@@ -1,0 +1,5 @@
+hooks/post-commit text eol=lf
+hooks/post-checkout text eol=lf
+hooks/*.sh text eol=lf
+hooks/*.fish text eol=lf
+*.rs text eol=lf
