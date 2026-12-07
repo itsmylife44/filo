@@ -191,11 +191,20 @@ recall, with keyword fallback when the `filo` binary is unavailable.
 ```sh
 filo export --format json --out handoff.json   # agent A
 filo import handoff.json                       # agent B: decisions, blockers, todos
-filo integrate codex --write                   # AGENTS.md (Codex reads it natively)
+filo integrate codex --write                   # AGENTS.md + .codex/hooks.json
 filo integrate claude-code --write             # .claude/settings.json Bash hook
-filo integrate cursor --write                  # .cursor/rules/filo-context.mdc
+filo integrate cursor --write                  # .cursor/rules/filo-context.mdc + .cursor/hooks.json
 filo integrate aider --write                   # CONVENTIONS.md (aider --read)
 ```
+
+The hooks record the shell commands the agent runs in its own tool calls,
+not only what goes through your terminal. Each one calls
+`filo capture hook`, which reads the agent's hook payload from stdin, so
+nothing besides `filo` on your `PATH` is needed. Claude Code and Cursor
+report exit codes, so failed builds land in the handoff's failed commands.
+Codex doesn't pass the exit code to hooks: its build and test commands are
+recorded with their output but no exit code. Approve the new hook once with
+`/hooks` in Codex. Aider has no hook system yet.
 
 Import accepts Filo JSON handoffs, markdown handoffs, and event JSONL; it
 appends with dedup and never rewrites existing entries. `filo integrate` is a

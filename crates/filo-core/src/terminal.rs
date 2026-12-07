@@ -3,7 +3,7 @@ use std::process::{Command, Stdio};
 use std::time::Instant;
 
 use anyhow::{bail, Result};
-use serde_json::json;
+use serde_json::{json, Value};
 
 use crate::schema::{kinds, Event};
 use crate::store::Store;
@@ -102,8 +102,8 @@ pub fn truncate_output(s: &str) -> String {
 pub struct CommandRecord {
     /// Command line as executed.
     pub command: String,
-    /// Process exit code.
-    pub exit_code: i32,
+    /// Process exit code; `None` when the source does not report it (Codex hooks).
+    pub exit_code: Option<i32>,
     /// Wall-clock duration, when known.
     pub duration_ms: Option<u64>,
     /// Working directory, when known.
@@ -118,7 +118,7 @@ pub struct CommandRecord {
 pub fn record_command(store: &Store, rec: CommandRecord) -> Result<Option<Event>> {
     let class = classify(
         &rec.command,
-        rec.exit_code,
+        rec.exit_code.unwrap_or(0),
         rec.stderr.as_deref().unwrap_or(""),
     );
     if class == CommandClass::Skip {
@@ -126,9 +126,11 @@ pub fn record_command(store: &Store, rec: CommandRecord) -> Result<Option<Event>
     }
     let mut data = json!({
         "command": rec.command,
-        "exit_code": rec.exit_code,
         "noise": class == CommandClass::Noise,
     });
+    if let Some(c) = rec.exit_code {
+        data["exit_code"] = json!(c);
+    }
     if let Some(d) = rec.duration_ms {
         data["duration_ms"] = json!(d);
     }
@@ -168,7 +170,7 @@ pub fn drain_spool(store: &Store) -> Result<usize> {
         }
         let rec = CommandRecord {
             command,
-            exit_code,
+            exit_code: Some(exit_code),
             duration_ms: Some(duration_ms),
             cwd: None,
             stdout: None,
@@ -222,7 +224,7 @@ pub fn run(store: Option<&Store>, argv: &[String]) -> Result<i32> {
     if let Some(store) = store {
         let rec = CommandRecord {
             command: argv.join(" "),
-            exit_code: code,
+            exit_code: Some(code),
             duration_ms: Some(started.elapsed().as_millis() as u64),
             cwd: std::env::current_dir()
                 .ok()
@@ -258,9 +260,127 @@ fn pump<R: Read, W: Write>(mut r: R, mut w: W) -> String {
     String::from_utf8_lossy(&buf).to_string()
 }
 
+/// Parse an agent's post-tool hook payload (stdin JSON) into a command record
+/// (its `cwd` is the directory the agent reports). Handles Claude Code and Codex
+/// `PostToolUse` (Bash) and Cursor `postToolUse` / `postToolUseFailure`
+/// (Shell). Returns `None` for non-shell tools, user interrupts and denials.
+pub fn agent_hook_record(input: &Value) -> Option<CommandRecord> {
+    let str_at = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
+    if let Some(tool) = str_at(input, "tool_name") {
+        if tool != "Bash" && tool != "Shell" {
+            return None;
+        }
+    }
+    let command = match input.get("tool_input")?.get("command")? {
+        Value::String(s) => s.clone(),
+        Value::Array(parts) => parts
+            .iter()
+            .filter_map(Value::as_str)
+            .collect::<Vec<_>>()
+            .join(" "),
+        _ => return None,
+    };
+    if command.trim().is_empty() {
+        return None;
+    }
+    let mut rec = CommandRecord {
+        command,
+        exit_code: None,
+        duration_ms: input.get("duration").and_then(Value::as_u64),
+        cwd: None,
+        stdout: None,
+        stderr: None,
+    };
+    let event = str_at(input, "hook_event_name").unwrap_or_default();
+    if event.eq_ignore_ascii_case("postToolUseFailure") {
+        let kind = str_at(input, "failure_type").unwrap_or_default();
+        if kind == "permission_denied" || input.get("is_interrupt") == Some(&Value::Bool(true)) {
+            return None;
+        }
+        // ponytail: Cursor reports no exit code on failure; 124 = timeout convention, else 1.
+        rec.exit_code = Some(if kind == "timeout" { 124 } else { 1 });
+        rec.stderr = str_at(input, "error_message");
+    } else {
+        // Claude/Codex send `tool_response`, Cursor a JSON string in `tool_output`.
+        let raw = input
+            .get("tool_response")
+            .or_else(|| input.get("tool_output"));
+        let response = match raw {
+            Some(Value::String(s)) => {
+                serde_json::from_str::<Value>(s).unwrap_or_else(|_| Value::String(s.clone()))
+            }
+            Some(v) => v.clone(),
+            None => Value::Null,
+        };
+        match &response {
+            // Codex: plain model-facing output, no exit code.
+            Value::String(s) => rec.stdout = Some(s.clone()),
+            Value::Object(_) => {
+                rec.exit_code = ["exitCode", "exit_code"]
+                    .iter()
+                    .find_map(|k| response.get(*k).and_then(Value::as_i64))
+                    .map(|c| c as i32);
+                rec.stdout = str_at(&response, "stdout");
+                rec.stderr = str_at(&response, "stderr");
+            }
+            _ => {}
+        }
+    }
+    rec.cwd = str_at(input, "cwd").or_else(|| {
+        input
+            .get("workspace_roots")?
+            .get(0)?
+            .as_str()
+            .map(str::to_string)
+    });
+    Some(rec)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn agent_hook_payloads() {
+        let claude = json!({"hook_event_name":"PostToolUse","tool_name":"Bash","cwd":"/r",
+            "tool_input":{"command":"cargo build"},"tool_response":{"stdout":"","stderr":"error[E0425]","exitCode":101}});
+        let r = agent_hook_record(&claude).unwrap();
+        let cwd = r.cwd.clone();
+        assert_eq!(
+            (r.command.as_str(), r.exit_code, cwd.as_deref()),
+            ("cargo build", Some(101), Some("/r"))
+        );
+        assert_eq!(r.stderr.as_deref(), Some("error[E0425]"));
+
+        let codex = json!({"hook_event_name":"PostToolUse","tool_name":"Bash","cwd":"/r",
+            "tool_input":{"command":"npm test"},"tool_response":"1 failing"});
+        let r = agent_hook_record(&codex).unwrap();
+        assert_eq!(
+            (r.exit_code, r.stdout.as_deref()),
+            (None, Some("1 failing"))
+        );
+
+        let cursor = json!({"hook_event_name":"postToolUse","tool_name":"Shell","cwd":"/r","duration":42,
+            "tool_input":{"command":"make"},"tool_output":"{\"exitCode\":2,\"stdout\":\"boom\"}"});
+        let r = agent_hook_record(&cursor).unwrap();
+        assert_eq!(
+            (r.exit_code, r.duration_ms, r.stdout.as_deref()),
+            (Some(2), Some(42), Some("boom"))
+        );
+
+        let timeout = json!({"hook_event_name":"postToolUseFailure","tool_name":"Shell",
+            "workspace_roots":["/w"],"tool_input":{"command":"pytest"},"failure_type":"timeout",
+            "error_message":"timed out","is_interrupt":false});
+        let r = agent_hook_record(&timeout).unwrap();
+        let cwd = r.cwd.clone();
+        assert_eq!((r.exit_code, cwd.as_deref()), (Some(124), Some("/w")));
+
+        let denied = json!({"hook_event_name":"postToolUseFailure","tool_name":"Shell",
+            "tool_input":{"command":"rm x"},"failure_type":"permission_denied"});
+        assert!(agent_hook_record(&denied).is_none());
+        let read = json!({"tool_name":"Read","tool_input":{"command":"x"}});
+        assert!(agent_hook_record(&read).is_none());
+    }
 
     #[test]
     fn noise_filter_classification() {

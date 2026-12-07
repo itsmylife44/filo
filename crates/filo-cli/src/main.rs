@@ -125,6 +125,8 @@ enum CaptureCmd {
         stderr: Option<String>,
     },
     Drain,
+    /// Read an agent post-tool hook payload (Claude Code, Codex, Cursor) from stdin
+    Hook,
     Tests {
         file: PathBuf,
     },
@@ -216,6 +218,28 @@ fn run(cli: Cli) -> Result<()> {
                 Err(e) => eprintln!("filo: auto-setup partial: {e:#}"),
             }
         }
+        Cmd::Capture {
+            what: CaptureCmd::Hook,
+        } => {
+            // Never fail or print noise: agents treat hook errors as tool errors.
+            // `{}` is a valid no-op response for every agent's hook protocol.
+            let mut input = String::new();
+            let _ = std::io::Read::read_to_string(&mut std::io::stdin(), &mut input);
+            let parsed = serde_json::from_str(&input)
+                .ok()
+                .and_then(|v| terminal::agent_hook_record(&v));
+            if let Some(rec) = parsed {
+                let dir = rec
+                    .cwd
+                    .clone()
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| cwd.clone());
+                if let Ok(store) = Store::find(&dir) {
+                    let _ = terminal::record_command(&store, rec);
+                }
+            }
+            println!("{{}}");
+        }
         Cmd::Capture { what } => {
             let store = match Store::find(&cwd) {
                 Ok(s) => s,
@@ -248,7 +272,7 @@ fn run(cli: Cli) -> Result<()> {
                     &store,
                     terminal::CommandRecord {
                         command,
-                        exit_code,
+                        exit_code: Some(exit_code),
                         duration_ms,
                         cwd,
                         stdout,
@@ -257,6 +281,7 @@ fn run(cli: Cli) -> Result<()> {
                 )
                 .map(|_| ()),
                 CaptureCmd::Drain => terminal::drain_spool(&store).map(|_| ()),
+                CaptureCmd::Hook => Ok(()), // handled above
                 CaptureCmd::Diagnostic {
                     file,
                     line,

@@ -91,7 +91,7 @@
     },
     "CommandData": {
       "type": "object",
-      "required": ["command", "exit_code"],
+      "required": ["command"],
       "properties": {
         "command": { "type": "string" },
         "exit_code": { "type": "integer" },
