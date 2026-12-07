@@ -106,6 +106,8 @@ filo/
 - On commit: the commit event is appended, then the whole session is renamed
   to `session/archive/<UTCstamp>-<shorthash>.jsonl` and a fresh `session_start`
   begins. Export reads the current session plus the last 12 archives.
+  Open TODOs (no later `done` event with the same text) are re-appended
+  verbatim to the new session, so they survive pruning and summarization.
 - On commit the archived session is summarized (Ollama if reachable on
   loopback, deterministic mechanical fallback otherwise) into ≤3 bullets
   appended to the ledger's Session summaries section; raw archives are pruned

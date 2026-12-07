@@ -102,7 +102,7 @@ no arguments for a friendly overview, or `filo doctor` anytime to check setup.
 |---|---|
 | `filo init [--goal] [--name]` | Auto-setup: create `.filo/`, install hooks, detect goal/stack/agents, configure MCP (idempotent) |
 | `filo doctor` | Diagnose what is configured (hooks, capture, MCP, agents) and what is missing, with fix commands |
-| `filo note <text> [--kind note\|decision\|discarded\|todo\|blocker] [--why <reason>]` | Register explicit context |
+| `filo note <text> [--kind note\|decision\|discarded\|todo\|done\|blocker] [--why <reason>]` | Register explicit context |
 | `filo goal <text>` | Set the project goal used in handoffs |
 | `filo status` | Show captured context |
 | `filo run -- <cmd> [args...]` | Run a command, stream output live, capture it (exit code + truncated output) |

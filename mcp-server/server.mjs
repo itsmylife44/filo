@@ -178,8 +178,21 @@ function callTool(name, args) {
       return { blockers: recentEvents().filter((ev) => ev.kind === 'blocker').map(entry) };
     case 'get_failed_approaches':
       return { discarded: decisionEvents().filter((ev) => ev.kind === 'discarded').map(entry) };
-    case 'get_next_actions':
-      return { next_actions: recentEvents().filter((ev) => ev.kind === 'todo').map(entry) };
+    case 'get_next_actions': {
+      // Open TODOs only (no later `done` with the same text), deduped by text:
+      // open TODOs are carried into every new session, so they repeat across archives.
+      const events = recentEvents();
+      const closed = (t) => events.some((d) => d.kind === 'done'
+        && Date.parse(d.ts) >= Date.parse(t.ts) && text(d).trim() === text(t).trim());
+      const seen = new Set();
+      const open = [];
+      for (const ev of events) {
+        if (ev.kind !== 'todo' || closed(ev) || seen.has(text(ev))) continue;
+        seen.add(text(ev));
+        open.push(entry(ev));
+      }
+      return { next_actions: open };
+    }
     default:
       throw Object.assign(new Error(`Unknown tool: ${name}`), { code: -32602 });
   }

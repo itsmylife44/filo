@@ -22,7 +22,7 @@
           "description": "Open string. Known kinds are listed in examples; unknown kinds MUST be preserved, not rejected.",
           "examples": [
             "session_start", "commit", "branch", "note", "decision",
-            "discarded", "todo", "blocker", "command", "test_result", "diagnostic"
+            "discarded", "todo", "done", "blocker", "command", "test_result", "diagnostic"
           ]
         },
         "source": {
@@ -35,7 +35,7 @@
         { "if": { "properties": { "kind": { "const": "commit" } } }, "then": { "properties": { "data": { "$ref": "#/$defs/CommitData" } } } },
         { "if": { "properties": { "kind": { "const": "branch" } } }, "then": { "properties": { "data": { "$ref": "#/$defs/BranchData" } } } },
         { "if": { "properties": { "kind": { "const": "session_start" } } }, "then": { "properties": { "data": { "$ref": "#/$defs/SessionStartData" } } } },
-        { "if": { "properties": { "kind": { "enum": ["note", "decision", "discarded", "todo", "blocker"] } } }, "then": { "properties": { "data": { "$ref": "#/$defs/NoteData" } } } },
+        { "if": { "properties": { "kind": { "enum": ["note", "decision", "discarded", "todo", "done", "blocker"] } } }, "then": { "properties": { "data": { "$ref": "#/$defs/NoteData" } } } },
         { "if": { "properties": { "kind": { "const": "command" } } }, "then": { "properties": { "data": { "$ref": "#/$defs/CommandData" } } } },
         { "if": { "properties": { "kind": { "const": "test_result" } } }, "then": { "properties": { "data": { "$ref": "#/$defs/TestResultData" } } } },
         { "if": { "properties": { "kind": { "const": "diagnostic" } } }, "then": { "properties": { "data": { "$ref": "#/$defs/DiagnosticData" } } } }

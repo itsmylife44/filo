@@ -24,6 +24,8 @@ pub mod kinds {
     pub const DISCARDED: &str = "discarded";
     /// A TODO / next action.
     pub const TODO: &str = "todo";
+    /// Closes every earlier TODO with the same text.
+    pub const DONE: &str = "done";
     /// An open blocker.
     pub const BLOCKER: &str = "blocker";
     /// A terminal command with its exit code and (optionally) output.

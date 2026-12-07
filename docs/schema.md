@@ -37,6 +37,7 @@ Machine-readable contract: `schema/filo.schema.json` (MIT).
 | `decision`      | `text` (title), `reason?` (rationale)                        | user      | M0 ✓   |
 | `discarded`     | `text` (approach), `reason?` (why discarded)                 | user      | M0 ✓   |
 | `todo`          | `text`                                                       | user      | M0 ✓   |
+| `done`          | `text` (same text as the TODO it closes)                     | user      | ✓      |
 | `blocker`       | `text`                                                       | user      | M0 ✓   |
 | `command`       | `command`, `exit_code`, `cwd?`, `duration_ms?`, `stdout?`, `stderr?`, `noise?` | terminal | M1 ✓ |
 | `test_result`   | `runner`, `total`, `passed`, `failed`, `skipped?`, `duration_ms?`, `flaky?`, `flaky_tests?[]`, `failures[]?` | tests | M2 ✓ |

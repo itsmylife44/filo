@@ -191,8 +191,27 @@ impl Store {
             "filo",
             json!({"reason": "post-commit", "after": label}),
         ))?;
+        // Carry open TODOs forward verbatim (same id/ts) so they never depend
+        // on the lossy session summary or the archive retention window.
+        for todo in open_todos(&events) {
+            self.append(todo)?;
+        }
         Ok(events)
     }
+}
+
+/// TODOs not closed by a `done` event with the same text recorded at or after them.
+pub fn open_todos(events: &[Event]) -> Vec<&Event> {
+    // ponytail: todos × events scan; fine for session-sized windows.
+    events
+        .iter()
+        .filter(|t| t.kind == kinds::TODO)
+        .filter(|t| {
+            !events.iter().any(|d| {
+                d.kind == kinds::DONE && d.ts >= t.ts && d.text().trim() == t.text().trim()
+            })
+        })
+        .collect()
 }
 
 fn append_jsonl<T: Serialize>(path: &Path, item: &T) -> Result<()> {

@@ -105,6 +105,45 @@ fn capture_commit_records_and_archives_session() {
 }
 
 #[test]
+fn open_todos_carry_forward_until_done() {
+    let repo = temp_repo();
+    init::init(repo.path(), None, None).unwrap();
+    let store = Store::at(repo.path());
+    let note = |kind: &str, text: &str| {
+        store
+            .append(&Event::new(kind, "user", json!({ "text": text })))
+            .unwrap();
+    };
+    note(kinds::TODO, "ship docs");
+    note(kinds::TODO, "fix flaky test");
+    note(kinds::DONE, "fix flaky test");
+    // Far past the 12-archive retention window.
+    for i in 0..15 {
+        store.archive_session(&format!("c{i}")).unwrap();
+    }
+    let todos: Vec<String> = store
+        .session_events()
+        .unwrap()
+        .iter()
+        .filter(|e| e.kind == kinds::TODO)
+        .map(|e| e.text())
+        .collect();
+    assert_eq!(todos, vec!["ship docs"]);
+    let h = export::gather(&store).unwrap();
+    let actions: Vec<&str> = h.next_actions.iter().map(|e| e.text.as_str()).collect();
+    assert_eq!(actions, vec!["ship docs"]);
+
+    note(kinds::DONE, "ship docs");
+    store.archive_session("final").unwrap();
+    assert!(export::gather(&store).unwrap().next_actions.is_empty());
+    assert!(!store
+        .session_events()
+        .unwrap()
+        .iter()
+        .any(|e| e.kind == kinds::TODO));
+}
+
+#[test]
 fn decisions_are_append_only_and_persist_across_sessions() {
     let repo = temp_repo();
     init::init(repo.path(), None, None).unwrap();

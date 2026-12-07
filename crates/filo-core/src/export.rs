@@ -186,6 +186,10 @@ pub fn gather_scoped(store: &Store, scope: Option<&str>) -> Result<Handoff> {
         v.truncate(limit);
         v
     };
+    let open_todos: Vec<Event> = crate::store::open_todos(&events)
+        .into_iter()
+        .cloned()
+        .collect();
     let dedup = |entries: Vec<Entry>| -> Vec<Entry> {
         let mut seen = HashSet::new();
         entries
@@ -325,7 +329,7 @@ pub fn gather_scoped(store: &Store, scope: Option<&str>) -> Result<Handoff> {
         files_touched,
         decisions: collect(kinds::DECISION, &ledger, usize::MAX),
         discarded: collect(kinds::DISCARDED, &ledger, usize::MAX),
-        next_actions: dedup(collect(kinds::TODO, &events, usize::MAX)),
+        next_actions: dedup(collect(kinds::TODO, &open_todos, usize::MAX)),
         blockers: dedup(collect(kinds::BLOCKER, &events, usize::MAX)),
         failed_commands,
         test_runs,

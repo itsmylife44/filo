@@ -32,10 +32,10 @@ enum Cmd {
         #[arg(long)]
         name: Option<String>,
     },
-    /// Register a note, decision, discarded approach, todo or blocker
+    /// Register a note, decision, discarded approach, todo or blocker (`--kind done` closes a todo with the same text)
     Note {
         text: String,
-        #[arg(long, default_value = "note", value_parser = ["note", "decision", "discarded", "todo", "blocker"])]
+        #[arg(long, default_value = "note", value_parser = ["note", "decision", "discarded", "todo", "done", "blocker"])]
         kind: String,
         #[arg(long)]
         why: Option<String>,
